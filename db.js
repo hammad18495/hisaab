@@ -318,6 +318,28 @@ function deleteEntry(id, tab, e) {
     return api('POST', SHEETS + '/' + id + ':batchUpdate', { requests: [{ deleteRange: { range: { sheetId: tab.sheetId, startRowIndex: e.row - 1, endRowIndex: e.row, startColumnIndex: 0, endColumnIndex: 4 }, shiftDimension: 'ROWS' } }] });
   });
 }
+/** Edit an entry in place (same month tab). Checks the row still holds the original entry first. */
+function updateEntry(id, tab, e, next, user) {
+  return api('GET', SHEETS + '/' + id + '/values/' + encodeURIComponent(a1(tab.name) + '!A' + e.row + ':D' + e.row) + '?valueRenderOption=UNFORMATTED_VALUE').then(function (r) {
+    var v = (r.values || [[]])[0] || [];
+    if (str(v[1]) !== str(e.category) || num(v[2]) !== num(e.amount)) throw new Error('This entry changed in the sheet. Refresh and try again.');
+    return api('PUT', SHEETS + '/' + id + '/values/' + encodeURIComponent(a1(tab.name) + '!A' + e.row + ':D' + e.row) + '?valueInputOption=USER_ENTERED',
+      { values: [[next.date, next.category, Number(next.amount), next.comment || '']] });
+  }).then(function () {
+    var d = new Date();
+    var edited = 'Edited by ' + (user && user.name || 'Someone') + ' <' + (user && user.email || '') + '>\n' + isoOf(d) + ' ' + pad2(d.getHours()) + ':' + pad2(d.getMinutes());
+    var note = e.addedBy ? 'Added by ' + (e.addedBy.name || '') + ' <' + (e.addedBy.email || '') + '>\n' + (e.addedBy.at ? e.addedBy.at + '\n' : '') + '(via Hisaab)\n' + edited : edited + '\n(via Hisaab)';
+    return api('POST', SHEETS + '/' + id + ':batchUpdate', { requests: [{ updateCells: { range: gr(tab.sheetId, e.row - 1, e.row, 0, 1), rows: [{ values: [{ note: note }] }], fields: 'note' } }] }).catch(function () {});
+  }).then(function () { return { row: e.row }; });
+}
+/** Move an entry to another month tab: add it there first, then remove the original. */
+function moveEntry(id, fromTab, toTab, e, next) {
+  return addEntry(id, toTab, Object.assign({}, next, { by: e.addedBy || next.by })).then(function (res) {
+    return deleteEntry(id, fromTab, e).then(function () { return res; }, function (err) {
+      throw new Error('Added to ' + toTab.name + ' but couldn’t remove the old entry from ' + fromTab.name + ' (' + err.message + '). Delete it there.');
+    });
+  });
+}
 function setIncome(id, tab, value) {
   return api('PUT', SHEETS + '/' + id + '/values/' + encodeURIComponent(a1(tab.name) + '!B1') + '?valueInputOption=USER_ENTERED', { values: [[Number(value)]] });
 }
@@ -544,7 +566,7 @@ window.HisaabDB = {
   login: login, handleRedirect: handleRedirect, logout: logout, getAuth: getAuth, tokenValid: tokenValid, me: me,
   findOwnSheet: findOwnSheet, suggestExisting: suggestExisting, fileInfo: fileInfo, markSheet: markSheet, sharedWithMe: sharedWithMe,
   share: share, listPermissions: listPermissions, removePermission: removePermission,
-  tabs: tabs, month: month, addEntry: addEntry, deleteEntry: deleteEntry, setIncome: setIncome,
+  tabs: tabs, month: month, addEntry: addEntry, deleteEntry: deleteEntry, updateEntry: updateEntry, moveEntry: moveEntry, setIncome: setIncome,
   createSpreadsheet: createSpreadsheet, createMonth: createMonth, ensureSettings: ensureSettings,
   getCategories: getCategories, addCategory: addCategory, categoryUsage: categoryUsage, removeCategory: removeCategory, updateCategoryIcon: updateCategoryIcon
 };

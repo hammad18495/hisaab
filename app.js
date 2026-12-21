@@ -843,12 +843,14 @@ function defaultDateFor(name) {
 }
 function openAdd(opts) {
   opts = opts || {};
-  var target = opts.tab || currentName();
+  var ed = opts.edit || null;
+  var target = ed ? ed.tab : (opts.tab || currentName());
   if (!target || !canEdit()) return;
-  var cats = categoryNames(target), chosen = opts.category || '';
+  var cats = categoryNames(target), chosen = ed ? ed.category : (opts.category || '');
+  if (chosen && cats.indexOf(chosen) < 0) cats = cats.concat([chosen]);
   var el = pushPage(
     '<header class="appbar"><button class="iconbtn rp on-surface" data-back aria-label="Close"><svg class="i" data-i="close"></svg></button>' +
-    '<div class="title title-l" style="padding-left:4px">Add entry</div><button class="textbtn rp label-l" id="aSaveTop">Save</button></header>' +
+    '<div class="title title-l" style="padding-left:4px">' + (ed ? 'Edit entry' : 'Add entry') + '</div><button class="textbtn rp label-l" id="aSaveTop">Save</button></header>' +
     '<div class="scroller">' +
       '<button class="selectfield" id="fTab" style="margin-top:12px"><span class="flabel">Month sheet</span>' + ic('cal') + '<span class="val" id="fTabName">' + esc(target) + '</span>' + ic('down') + '</button>' +
       '<div class="field big prefix filled" id="fAmtWrap"><span class="pre">Rs</span><input id="fAmt" class="num" inputmode="numeric" pattern="[0-9]*" autocomplete="off" placeholder="0"><label>Amount</label><div class="support" id="fAmtErr"></div></div>' +
@@ -858,8 +860,13 @@ function openAdd(opts) {
       }).join('') + '</div><div class="cat-err" id="fCatErr"></div>' +
       '<div class="field" id="fComWrap" style="margin-top:20px"><input id="fCom" autocomplete="off" enterkeyhint="done"><label>Comments (optional)</label><svg class="i trail-i" data-i="comment"></svg></div>' +
       '<div class="field filled"><input id="fDate" type="date" value="' + defaultDateFor(target) + '"><label>Date</label><svg class="i trail-i" data-i="calDay"></svg><div class="support" id="fDateTxt"></div></div>' +
-    '</div><div class="page-foot"><button class="btn filled block rp" id="aSave">' + ic('check') + 'Save entry</button></div>', { up: true, name: 'add' });
+    '</div><div class="page-foot"><button class="btn filled block rp" id="aSave">' + ic('check') + (ed ? 'Save changes' : 'Save entry') + '</button></div>', { up: true, name: 'add' });
   var amt = el.querySelector('#fAmt'), com = el.querySelector('#fCom'), date = el.querySelector('#fDate');
+  if (ed) {
+    amt.value = Math.round(Number(ed.amount) || 0).toLocaleString('en-US');
+    com.value = ed.comment || ''; el.querySelector('#fComWrap').classList.toggle('filled', !!com.value);
+    if (ed.date) date.value = ed.date;
+  }
   function syncDate() { el.querySelector('#fDateTxt').textContent = niceDate(date.value || today(), true); }
   syncDate(); date.onchange = syncDate;
   el.querySelector('#fTab').onclick = function () {
@@ -879,12 +886,13 @@ function openAdd(opts) {
       el.querySelector('#fCatName').textContent = chosen; el.querySelector('#fCatErr').textContent = '';
     };
   });
-  setTimeout(function () { amt.focus(); }, 280);
+  if (!ed) setTimeout(function () { amt.focus(); }, 280);
   function save() {
     var a = Number(amt.value.replace(/[^0-9]/g, ''));
     if (!a) { el.querySelector('#fAmtWrap').classList.add('err'); el.querySelector('#fAmtErr').textContent = 'Enter an amount'; amt.focus(); return; }
     if (!chosen) { el.querySelector('#fCatErr').textContent = 'Choose a category'; el.querySelector('#fCats').scrollIntoView({ behavior: 'smooth', block: 'center' }); return; }
     haptic();
+    if (ed) { saveEdit(ed, { tab: target, category: chosen, amount: a, comment: com.value.trim(), date: date.value || ed.date || today() }); return; }
     var by = { name: (S.user && S.user.name) || '', email: (S.user && S.user.email) || '' };
     var entry = { id: 'q' + Date.now(), sheetId: S.activeId, tab: target, category: chosen, amount: a, comment: com.value.trim(), date: date.value || today(), by: by, addedBy: { name: by.name, email: by.email, at: '' } };
     queue.push(entry); store('queue', queue);
@@ -893,6 +901,32 @@ function openAdd(opts) {
     flushQueue();
   }
   el.querySelector('#aSave').onclick = save; el.querySelector('#aSaveTop').onclick = save;
+}
+function saveEdit(e, n) {
+  var same = n.tab === e.tab && n.category === e.category && Number(n.amount) === Number(e.amount) && n.comment === (e.comment || '') && n.date === e.date;
+  if (same) { popPage(); return; }
+  // Not synced yet: just change the queued entry on this phone.
+  if (e.pending) {
+    queue.forEach(function (q) { if (q.id === e.id) Object.assign(q, n); }); store('queue', queue);
+    popPage(); popPage(); renderHome(); refreshOpenMonth(e.tab); if (n.tab !== e.tab) refreshOpenMonth(n.tab);
+    snack('Entry updated'); flushQueue(); return;
+  }
+  if (e.local && !e.row) { snack('Still syncing — try again in a moment'); return; }
+  var from = tabInfo(e.tab), to = tabInfo(n.tab);
+  if (!from || !to) { snack('Couldn’t find that month sheet. Refresh and try again.'); return; }
+  popPage(); popPage(); snack('Saving changes…');
+  var by = { name: (S.user && S.user.name) || '', email: (S.user && S.user.email) || '' };
+  var p = n.tab === e.tab ? DB.updateEntry(S.activeId, from, e, n, by) : DB.moveEntry(S.activeId, from, to, e, Object.assign({ by: by }, n));
+  guard(p).then(function () {
+    recent = recent.filter(function (r) { return !(r.sheetId === S.activeId && r.tab === e.tab && r.row === e.row); });
+    var d = S.months[e.tab];
+    if (d) {
+      if (n.tab === e.tab) d.entries.forEach(function (x) { if (x.row === e.row) Object.assign(x, { category: n.category, amount: n.amount, comment: n.comment, date: n.date }); });
+      else d.entries = d.entries.filter(function (x) { return x.row !== e.row; });
+    }
+    renderHome(); refreshOpenMonth(e.tab); snack(n.tab === e.tab ? 'Entry updated' : 'Entry moved to ' + n.tab);
+    loadMonth(e.tab); if (n.tab !== e.tab) loadMonth(n.tab);
+  }).catch(function (err) { if (!err.auth) snack('Couldn’t save: ' + err.message); loadMonth(e.tab); if (n.tab !== e.tab) loadMonth(n.tab); });
 }
 
 /* ================= CREATE MONTH ================= */
@@ -1015,7 +1049,7 @@ function doRemove(name, mapTo, keepHistory) {
 function openDetail(e) {
   var edit = canEdit();
   var el = pushPage('<header class="appbar"><button class="iconbtn rp on-surface" data-back aria-label="Back"><svg class="i" data-i="back"></svg></button><div class="title title-l" style="padding-left:4px">Entry</div>' +
-    (edit ? '<button class="iconbtn rp" id="dDelTop" aria-label="Delete"><svg class="i" data-i="del"></svg></button>' : '') + '</header>' +
+    (edit ? '<button class="iconbtn rp" id="dEditTop" aria-label="Edit"><svg class="i" data-i="edit"></svg></button><button class="iconbtn rp" id="dDelTop" aria-label="Delete"><svg class="i" data-i="del"></svg></button>' : '') + '</header>' +
     '<div class="scroller"><div class="detail-head"><div class="avatar lg">' + cic(catIcon(e.category)) + '</div><div class="display-s num" style="margin-top:8px">' + money(e.amount) + '</div><div class="title-m muted">' + esc(e.category) + '</div></div>' +
     '<div class="card" style="margin:0 16px">' +
       '<div class="set-li">' + ic('calDay') + '<div class="txt"><div class="label-m muted">Date</div><div class="body-l">' + esc(niceDate(e.date, true)) + '</div></div></div><div class="divider"></div>' +
@@ -1024,8 +1058,10 @@ function openDetail(e) {
         ? esc(e.addedBy.name || e.addedBy.email) + (whoLabel(e.addedBy) === 'You' ? ' (you)' : '') + '</div><div class="body-s muted">' + esc(e.addedBy.email || '') + (e.addedBy.at ? ' · ' + esc(niceDate(e.addedBy.at.slice(0, 10))) + ' at ' + esc(e.addedBy.at.slice(11)) : '')
         : '<span class="muted">Not recorded</span></div><div class="body-s muted">Added before Hisaab tracked this, or typed directly in the sheet') + '</div></div></div><div class="divider"></div>' +
       '<div class="set-li">' + ic(e.pending ? 'sync' : 'check') + '<div class="txt"><div class="label-m muted">Month sheet</div><div class="body-l">' + esc(e.tab) + (e.pending ? ' · waiting to sync' : '') + '</div></div></div>' +
-    '</div>' + (edit ? '<div class="actions-row" style="margin-top:16px"><button class="btn tonal rp" id="dDup">' + ic('copy') + 'Add similar</button><button class="btn danger rp" id="dDel">' + ic('del') + 'Delete</button></div>' : '') + '</div>', { name: 'detail' });
+    '</div>' + (edit ? '<div class="actions-row" style="margin-top:16px"><button class="btn filled rp" id="dEdit">' + ic('edit') + 'Edit entry</button></div><div class="actions-row"><button class="btn tonal rp" id="dDup">' + ic('copy') + 'Add similar</button><button class="btn danger rp" id="dDel">' + ic('del') + 'Delete</button></div>' : '') + '</div>', { name: 'detail' });
   if (!edit) return;
+  var goEdit = function () { haptic(); openAdd({ edit: e }); };
+  el.querySelector('#dEdit').onclick = goEdit; el.querySelector('#dEditTop').onclick = goEdit;
   el.querySelector('#dDup').onclick = function () { popPage(); setTimeout(function () { openAdd({ tab: e.tab, category: e.category }); }, 120); };
   var ask = function () {
     dialog('Delete entry?', money(e.amount) + ' · ' + esc(e.category) + (e.comment ? ' · ' + esc(e.comment) : '') + '<br><br>' + (e.pending ? 'It hasn’t been synced yet.' : 'This removes it from the ' + esc(e.tab) + ' sheet.'),
