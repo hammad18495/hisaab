@@ -227,6 +227,8 @@ function tabs(id) {
   });
 }
 
+// Extra income block under the category table (older sheets call it "Expense claims"). Its total is added to "In hand".
+var OTHER_INCOME = 'Other income', OTHER_INCOME_RE = /claim|^other income$/i;
 /** Full data for one month (or summary) tab. */
 function month(id, tab) {
   var range = encodeURIComponent(a1(tab.name) + '!A1:F' + Math.max(tab.rowCount || 200, 20));
@@ -274,14 +276,14 @@ function month(id, tab) {
       }
       for (r = end + 1; r < n; r++) {
         var sl = str(cell(shown, r, 4));
-        if (!/claim/i.test(sl)) continue;
-        var sec = { title: sl, total: num(cell(values, r, 5)), items: [] };
+        if (!OTHER_INCOME_RE.test(sl)) continue;
+        var sec = { title: OTHER_INCOME, total: num(cell(values, r, 5)), items: [] };
         if (sec.total === null) sec.total = num(cell(values, r + 1, 5));
         var blanks = 0, k;
         for (k = r + 1; k < n && blanks < 2; k++) {
           var il = str(cell(shown, k, 4));
           if (!il) { blanks++; continue; }
-          blanks = 0; sec.items.push({ label: il, value: num(cell(values, k, 5)) || 0 });
+          blanks = 0; sec.items.push({ label: il, value: num(cell(values, k, 5)) || 0, row: k + 1 });
         }
         sections.push(sec); r = k;
       }
@@ -342,6 +344,72 @@ function moveEntry(id, fromTab, toTab, e, next) {
 }
 function setIncome(id, tab, value) {
   return api('PUT', SHEETS + '/' + id + '/values/' + encodeURIComponent(a1(tab.name) + '!B1') + '?valueInputOption=USER_ENTERED', { values: [[Number(value)]] });
+}
+
+/* ---------- other income ---------- */
+/** Reads the block's position. rows = columns A:F as formulas. */
+function otherIncomeBlock(rows) {
+  var cat = -1, r;
+  for (r = 0; r < rows.length; r++) if (/^category$/i.test(str(cell(rows, r, 4)))) { cat = r; break; }
+  if (cat < 0) return null;
+  for (r = cat + 1; r < rows.length && str(cell(rows, r, 4)); r++); // skip the category table itself
+  for (; r < rows.length; r++) if (OTHER_INCOME_RE.test(str(cell(rows, r, 4)))) break;
+  if (r >= rows.length) return null;
+  // the total sits beside the title, or one row below it (next to "Amount")
+  var total = /^=/.test(str(cell(rows, r, 5))) || num(cell(rows, r, 5)) !== null ? r : r + 1;
+  var m = str(cell(rows, total, 5)).match(/F\$?(\d+):F\$?(\d+)/i), first = total + 1, end = m ? Number(m[2]) : first + 10;
+  for (var k = first, blanks = 0; k < rows.length && blanks < 2; k++) {
+    if (str(cell(rows, k, 4)) || str(cell(rows, k, 5))) { blanks = 0; end = Math.max(end, k + 1); } else blanks++;
+  }
+  return { title: r, total: total, first: first, end: end }; // 0-based rows, end exclusive
+}
+function sheetFormulas(id, tab) {
+  return api('GET', SHEETS + '/' + id + '/values/' + encodeURIComponent(a1(tab.name) + '!A1:F' + Math.max(tab.rowCount || 200, 20)) + '?valueRenderOption=FORMULA').then(function (r) { return r.values || []; });
+}
+function put(sheetId, row, col, v) {
+  var ev = typeof v === 'number' ? { numberValue: v } : /^=/.test(v) ? { formulaValue: v } : { stringValue: v };
+  return { updateCells: { range: gr(sheetId, row, row + 1, col, col + 1), rows: [{ values: [{ userEnteredValue: ev }] }], fields: 'userEnteredValue' } };
+}
+/** Add income from another source to a month; creates the block (and counts it in "In hand") if the tab has none. */
+function addOtherIncome(id, tab, source, amount) {
+  source = str(source).replace(/^[=\s]+/, '');
+  return sheetFormulas(id, tab).then(function (rows) {
+    var b = otherIncomeBlock(rows), reqs = [], sid = tab.sheetId, r;
+    if (b) {
+      for (r = b.first; r < rows.length && (str(cell(rows, r, 4)) || str(cell(rows, r, 5))); r++);
+      reqs.push(put(sid, b.title, 4, OTHER_INCOME));
+      if (r >= b.end) reqs.push(put(sid, b.total, 5, '=SUM(F' + (b.first + 1) + ':F' + (r + 1) + ')'));
+    } else {
+      var last = -1, head = -1, hand = -1;
+      rows.forEach(function (row, i) {
+        if (str(cell(rows, i, 4)) || str(cell(rows, i, 5))) last = i;
+        if (head < 0 && /^category$/i.test(str(cell(rows, i, 4)))) head = i;
+        if (i < 4 && hand < 0 && /hand|balance/i.test(str(cell(rows, i, 0)))) hand = i;
+      });
+      var hf = hand >= 0 ? str(cell(rows, hand, 1)) : '';
+      if (head < 0 || !/^=/.test(hf)) throw new Error('This sheet has a different layout, so other income can’t be added');
+      var title = last + 2; r = title + 2;
+      reqs.push({ copyPaste: { source: gr(sid, head, head + 1, 4, 6), destination: gr(sid, title, title + 1, 4, 6), pasteType: 'PASTE_FORMAT' } });
+      reqs.push({ copyPaste: { source: gr(sid, head + 1, head + 2, 4, 6), destination: gr(sid, title + 1, title + 12, 4, 6), pasteType: 'PASTE_FORMAT' } });
+      reqs.push(put(sid, title, 4, OTHER_INCOME), put(sid, title, 5, 'Amount'), put(sid, title + 1, 5, '=SUM(F' + (title + 3) + ':F' + (title + 12) + ')'));
+      reqs.push(put(sid, hand, 1, '=(' + hf.slice(1) + ')+F' + (title + 2)));
+    }
+    reqs.push(put(sid, r, 4, source), put(sid, r, 5, Number(amount)));
+    return api('POST', SHEETS + '/' + id + ':batchUpdate', { requests: reqs });
+  });
+}
+function removeOtherIncome(id, tab, item) {
+  return sheetFormulas(id, tab).then(function (rows) {
+    var b = otherIncomeBlock(rows), r = item.row - 1;
+    if (!b || r < b.first || r >= b.end || str(cell(rows, r, 4)) !== item.label) throw new Error('This changed in the sheet. Refresh and try again.');
+    // close the gap by moving the rows below up, so the total's range keeps its size
+    var reqs = [];
+    for (var k = r; k < b.end; k++) [4, 5].forEach(function (c) {
+      var v = k + 1 < b.end ? cell(rows, k + 1, c) : '';
+      reqs.push(v === '' || v == null ? { updateCells: { range: gr(tab.sheetId, k, k + 1, c, c + 1), fields: 'userEnteredValue' } } : put(tab.sheetId, k, c, v));
+    });
+    return api('POST', SHEETS + '/' + id + ':batchUpdate', { requests: reqs });
+  });
 }
 
 /* ---------- month creation ---------- */
@@ -413,9 +481,9 @@ function createMonth(id, opts) {
         });
       });
     }
-    // copy the current month (same categories, formulas, claims) and clear its daily entries
-    var first = tpl.header + 2;
-    return api('GET', SHEETS + '/' + id + '/values/' + encodeURIComponent(a1(tpl.name) + '!A' + first) + '?valueRenderOption=FORMULA').then(function (fr) {
+    // copy the current month (same categories and formulas) and clear its daily entries and other income
+    var first = tpl.header + 2, block = null;
+    return sheetFormulas(id, tpl).then(function (rows) { block = otherIncomeBlock(rows); return api('GET', SHEETS + '/' + id + '/values/' + encodeURIComponent(a1(tpl.name) + '!A' + first) + '?valueRenderOption=FORMULA'); }).then(function (fr) {
       var f = str(((fr.values || [[]])[0] || [])[0]);
       var freeze = /IMPORTRANGE/i.test(f)
         ? api('GET', SHEETS + '/' + id + '/values/' + encodeURIComponent(a1(tpl.name) + '!A' + first + ':D' + tpl.rowCount) + '?valueRenderOption=UNFORMATTED_VALUE').then(function (vr) {
@@ -431,6 +499,10 @@ function createMonth(id, opts) {
       }).then(function (r) {
         var sid = r.replies[0].duplicateSheet.properties.sheetId, rc = r.replies[0].duplicateSheet.properties.gridProperties.rowCount;
         var reqs = [{ updateCells: { range: gr(sid, first - 1, rc, 0, 4), fields: 'userEnteredValue' } }];
+        if (block) {
+          reqs.push(put(sid, block.title, 4, OTHER_INCOME));
+          reqs.push({ updateCells: { range: gr(sid, block.first, block.end, 4, 6), fields: 'userEnteredValue' } });
+        }
         if (opts.hidePrevious !== false) reqs.push({ updateSheetProperties: { properties: { sheetId: tpl.sheetId, hidden: true }, fields: 'hidden' } });
         return api('POST', SHEETS + '/' + id + ':batchUpdate', { requests: reqs });
       }).then(function () {
@@ -557,7 +629,7 @@ function removeCategory(id, t, name, mapTo, keepHistory, user) {
 /** Why a category name can't be used, or '' if it's fine (these would break the sheet's table or totals). */
 function badCategoryName(name) {
   if (/^[=+\-@']/.test(name) || /[*~]/.test(name)) return 'Start with a letter or number, and don’t use * or ~';
-  if (/^(total|difference)/i.test(name) || /^category$/i.test(name) || /claim/i.test(name)) return 'That word is used by the sheet itself. Choose another name';
+  if (/^(total|difference)/i.test(name) || /^category$/i.test(name) || OTHER_INCOME_RE.test(name)) return 'That word is used by the sheet itself. Choose another name';
   return '';
 }
 /**
@@ -619,7 +691,7 @@ window.HisaabDB = {
   login: login, handleRedirect: handleRedirect, logout: logout, getAuth: getAuth, tokenValid: tokenValid, me: me,
   findOwnSheet: findOwnSheet, suggestExisting: suggestExisting, fileInfo: fileInfo, markSheet: markSheet, sharedWithMe: sharedWithMe,
   share: share, listPermissions: listPermissions, removePermission: removePermission,
-  tabs: tabs, month: month, addEntry: addEntry, deleteEntry: deleteEntry, updateEntry: updateEntry, moveEntry: moveEntry, setIncome: setIncome,
+  tabs: tabs, month: month, addEntry: addEntry, deleteEntry: deleteEntry, updateEntry: updateEntry, moveEntry: moveEntry, setIncome: setIncome, addOtherIncome: addOtherIncome, removeOtherIncome: removeOtherIncome,
   createSpreadsheet: createSpreadsheet, createMonth: createMonth, ensureSettings: ensureSettings,
   getCategories: getCategories, addCategory: addCategory, categoryUsage: categoryUsage, removeCategory: removeCategory, renameCategory: renameCategory, badCategoryName: badCategoryName, updateCategoryIcon: updateCategoryIcon
 };
