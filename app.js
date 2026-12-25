@@ -178,6 +178,7 @@ function closeOverlay() {
 window.__onBack = function () {
   if (closeOverlay()) return true;
   if (pageStack.length) { popPage(); return true; }
+  if (window.HisaabAsk.close) { window.HisaabAsk.close(); return true; }
   return false;
 };
 window.addEventListener('keydown', function (e) { if (e.key === 'Escape') window.__onBack(); });
@@ -412,6 +413,17 @@ $('homeInsights').onclick = function () {
   window.HisaabInsights.open({
     pushPage: pushPage, esc: esc, money: money, ic: ic, cic: cic, catIcon: catIcon, haptic: haptic, now: nowKey,
     cats: function () { return categoryNames(currentName()); },
+    fetch: function () { return guard(DB.tabs(id)).then(function (t) { return guard(DB.allEntries(id, t)); }); }
+  });
+};
+$('askFab').onclick = function () {
+  if (!S.activeId || !S.t) { snack(S.loading ? 'Still loading your sheet — try again in a moment' : 'Connect or create a sheet first'); return; }
+  haptic();
+  var id = S.activeId;
+  window.HisaabAsk.open({
+    root: $('home'), fab: $('askFab'), esc: esc, money: money, ic: ic, haptic: haptic, now: nowKey, today: today,
+    cats: function () { return categoryNames(currentName()); },
+    pending: function () { return queue.filter(function (q) { return q.sheetId === id; }).map(function (q) { return { tab: q.tab, category: q.category, amount: Number(q.amount), comment: q.comment || '', date: q.date }; }); },
     fetch: function () { return guard(DB.tabs(id)).then(function (t) { return guard(DB.allEntries(id, t)); }); }
   });
 };

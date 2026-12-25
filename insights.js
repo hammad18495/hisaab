@@ -7,18 +7,21 @@ function add(a, b) { return a + b; }
 function by(k) { return function (a, b) { return b[k] - a[k]; }; }
 
 /* ---------- numbers ---------- */
-/** raw: DB.allEntries result; cats: today's category names; now: yyyymm. */
-function build(raw, cats, now) {
-  // Older spellings are counted with today's category when exactly one of today's categories is the same kind.
+/** Older spellings are counted with today's category when exactly one of today's categories is the same kind. */
+function names(cats) {
   var byIcon = {}, lower = {}, folded = {};
   cats.forEach(function (c) { var i = DB.guessIcon(c); (byIcon[i] = byIcon[i] || []).push(c); lower[c.toLowerCase()] = c; });
-  function canon(name) {
+  return { folded: folded, canon: function (name) {
     if (!name) return 'No category';
     if (lower[name.toLowerCase()]) return lower[name.toLowerCase()];
     var i = DB.guessIcon(name), m = byIcon[i];
     if (m && m.length === 1 && ['tag', 'other', 'misc'].indexOf(i) < 0) { (folded[m[0]] = folded[m[0]] || {})[name] = 1; return m[0]; }
     return name;
-  }
+  } };
+}
+/** raw: DB.allEntries result; cats: today's category names; now: yyyymm. */
+function build(raw, cats, now) {
+  var N = names(cats), canon = N.canon, folded = N.folded;
   var months = {}, C = {}, entries = [], days = [0, 0, 0, 0, 0, 0, 0];
   raw.tabs.forEach(function (t) {
     if (!t.entries.length || !t.key) return;
@@ -190,5 +193,5 @@ function open(H) {
   }
   load();
 }
-window.HisaabInsights = { build: build, open: open };
+window.HisaabInsights = { build: build, open: open, names: names };
 })();

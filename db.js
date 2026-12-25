@@ -299,10 +299,10 @@ function month(id, tab) {
 function allEntries(id, t) {
   var ms = t.months;
   if (!ms.length) return Promise.resolve({ tabs: [], unread: [] });
-  return api('GET', SHEETS + '/' + id + '/values:batchGet?' + ms.map(function (m) { return 'ranges=' + encodeURIComponent(a1(m.name) + '!A1:E' + Math.max(m.rowCount || 200, 20)); }).join('&') + '&valueRenderOption=UNFORMATTED_VALUE').then(function (res) {
+  return api('GET', SHEETS + '/' + id + '/values:batchGet?' + ms.map(function (m) { return 'ranges=' + encodeURIComponent(a1(m.name) + '!A1:F' + Math.max(m.rowCount || 200, 20)); }).join('&') + '&valueRenderOption=UNFORMATTED_VALUE').then(function (res) {
     var unread = [];
     var out = res.valueRanges.map(function (vr, i) {
-      var rows = vr.values || [], m = ms[i], h = m.header, head = rows[h] || [], list = [], years = {}, broken = false, key = m.key, inHand = null, r;
+      var rows = vr.values || [], m = ms[i], h = m.header, head = rows[h] || [], list = [], years = {}, broken = false, key = m.key, inHand = null, income = null, incomeLabel = 'Income', r;
       var com = 3; for (r = 3; r < 5; r++) if (/comment/i.test(str(head[r]))) com = r;
       for (r = h + 1; r < rows.length; r++) {
         var amt = num(cell(rows, r, 2)), cat = str(cell(rows, r, 1)), d = cell(rows, r, 0);
@@ -319,8 +319,11 @@ function allEntries(id, t) {
       }
       list.forEach(function (e) { e.date = entryDate(e.raw, key); delete e.raw; });
       for (r = 0; r < Math.min(4, rows.length); r++) if (/hand|balance/i.test(str(cell(rows, r, 0)))) inHand = num(cell(rows, r, 1));
+        else if (/income|salary/i.test(str(cell(rows, r, 0)))) { income = num(cell(rows, r, 1)); incomeLabel = str(cell(rows, r, 0)); }
+      var b = otherIncomeBlock(rows), others = [];
+      if (b) for (r = b.first; r < b.end; r++) if (str(cell(rows, r, 4)) && num(cell(rows, r, 5))) others.push({ label: str(cell(rows, r, 4)), value: num(cell(rows, r, 5)) });
       if (broken && !list.length) unread.push(m.name);
-      return { name: m.name, key: key, inHand: inHand, entries: list };
+      return { name: m.name, key: key, inHand: inHand, income: income, incomeLabel: incomeLabel, others: others, entries: list };
     });
     return { tabs: out, unread: unread };
   });
