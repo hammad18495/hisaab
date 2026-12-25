@@ -468,7 +468,8 @@ function renderHome() {
   var catOk = a && canEdit();
   html += '<div class="section-h"><div class="title-s">Categories</div><div class="body-s muted">' + (S.cats.length ? S.cats.length + ' categories' : '') + '</div></div>' +
     '<div class="catbtns" style="padding-top:0"><button class="btn tonal rp" id="catAdd"' + (catOk ? '' : ' disabled') + '>' + ic('tagPlus') + 'Add category</button>' +
-    '<button class="btn outlined rp" id="catRemove"' + (catOk ? '' : ' disabled') + '>' + ic('tagMinus') + 'Remove category</button></div>';
+    '<button class="btn outlined rp" id="catRemove"' + (catOk ? '' : ' disabled') + '>' + ic('tagMinus') + 'Remove category</button>' +
+    '<button class="btn outlined rp" id="catEdit" style="grid-column:1/-1"' + (catOk ? '' : ' disabled') + '>' + ic('edit') + 'Edit category</button></div>';
   if (hasMonth && d) {
     var rec = entriesFor(cur).slice(0, 5);
     html += '<div class="section-h"><div class="title-s">Recent in ' + esc(cur) + '</div>' + (rec.length ? '<button class="textbtn rp label-l" id="seeAll">See all</button>' : '') + '</div>';
@@ -488,6 +489,7 @@ function bindHome() {
   if ((t = $('actView'))) t.onclick = function () { openPicker(); };
   if ((t = $('actCreate'))) t.onclick = function () { openCreate(); };
   if ((t = $('catAdd'))) t.onclick = function () { openAddCategory(); };
+  if ((t = $('catEdit'))) t.onclick = function () { openEditCategories(); };
   if ((t = $('catRemove'))) t.onclick = function () { openRemoveCategory(); };
   if ((t = $('seeAll'))) t.onclick = function () { openMonth(cur, 'daily'); };
   if ((t = $('retryBtn'))) t.onclick = function () { S.activeId ? loadActive() : startApp(); };
@@ -979,29 +981,57 @@ function openCreate() {
 }
 
 /* ================= CATEGORIES ================= */
-function openAddCategory() {
+/** Add form; pass an existing category name to edit it instead. */
+function openAddCategory(old) {
   if (!canEdit() || !S.activeId) return;
-  var icons = Object.keys(CAT_ICONS), chosen = 'tag', name = '';
-  var el = pushPage('<header class="appbar"><button class="iconbtn rp on-surface" data-back aria-label="Close"><svg class="i" data-i="close"></svg></button><div class="title title-l" style="padding-left:4px">Add category</div></header>' +
-    '<div class="scroller"><div class="field" id="cnWrap2" style="margin-top:16px"><input id="cName" autocomplete="off" maxlength="40"><label>Category name</label><div class="support" id="cnErr2">e.g. School fees, Internet, Charity</div></div>' +
+  var icons = Object.keys(CAT_ICONS), chosen = old ? catIcon(old) : 'tag', name = old || '';
+  var hint = old ? 'The new name is used in every month, including old entries' : 'e.g. School fees, Internet, Charity', label = old ? ic('check') + 'Save changes' : ic('tagPlus') + 'Add category';
+  var el = pushPage('<header class="appbar"><button class="iconbtn rp on-surface" data-back aria-label="Close"><svg class="i" data-i="close"></svg></button><div class="title title-l" style="padding-left:4px">' + (old ? 'Edit category' : 'Add category') + '</div></header>' +
+    '<div class="scroller"><div class="field" id="cnWrap2" style="margin-top:16px"><input id="cName" autocomplete="off" maxlength="40"><label>Category name</label><div class="support" id="cnErr2">' + hint + '</div></div>' +
     '<div class="catpreview"><div class="avatar" id="cPrevIc">' + cic(chosen) + '</div><div class="body-l" id="cPrevName" style="color:var(--on-surface-variant)">Preview</div></div>' +
     '<div class="section-h"><div class="title-s">Choose an icon</div></div><div class="iconpick" id="iconPick">' +
     icons.map(function (k) { return '<button class="rp' + (k === chosen ? ' on' : '') + '" data-ic="' + k + '" aria-label="' + k + '">' + cic(k) + '</button>'; }).join('') + '</div></div>' +
-    '<div class="page-foot"><button class="btn filled block rp" id="cSave">' + ic('tagPlus') + 'Add category</button></div>', { up: true, name: 'addcat' });
+    '<div class="page-foot"><button class="btn filled block rp" id="cSave">' + label + '</button></div>', { up: true, name: 'addcat' });
   var inp = el.querySelector('#cName');
-  inp.oninput = function () { name = inp.value.trim(); inp.parentNode.classList.toggle('filled', !!inp.value); el.querySelector('#cPrevName').textContent = name || 'Preview'; el.querySelector('#cPrevName').style.color = name ? 'var(--on-surface)' : 'var(--on-surface-variant)'; el.querySelector('#cnWrap2').classList.remove('err'); el.querySelector('#cnErr2').textContent = 'e.g. School fees, Internet, Charity'; };
+  inp.oninput = function () { name = inp.value.trim(); inp.parentNode.classList.toggle('filled', !!inp.value); el.querySelector('#cPrevName').textContent = name || 'Preview'; el.querySelector('#cPrevName').style.color = name ? 'var(--on-surface)' : 'var(--on-surface-variant)'; el.querySelector('#cnWrap2').classList.remove('err'); el.querySelector('#cnErr2').textContent = hint; };
   Array.prototype.forEach.call(el.querySelectorAll('[data-ic]'), function (b) {
     b.onclick = function () { haptic(); chosen = b.getAttribute('data-ic'); Array.prototype.forEach.call(el.querySelectorAll('[data-ic]'), function (x) { x.classList.toggle('on', x === b); }); el.querySelector('#cPrevIc').innerHTML = cic(chosen); };
   });
-  setTimeout(function () { inp.focus(); }, 280);
+  if (old) { inp.value = old; inp.oninput(); } else setTimeout(function () { inp.focus(); }, 280);
   el.querySelector('#cSave').onclick = function () {
+    function bad(msg) { el.querySelector('#cnWrap2').classList.add('err'); el.querySelector('#cnErr2').textContent = msg; inp.focus(); }
     if (!name) { el.querySelector('#cnWrap2').classList.add('err'); el.querySelector('#cnErr2').textContent = 'Enter a name'; inp.focus(); return; }
-    if (categoryNames(currentName()).some(function (c) { return c.toLowerCase() === name.toLowerCase(); })) { el.querySelector('#cnWrap2').classList.add('err'); el.querySelector('#cnErr2').textContent = '“' + name + '” already exists'; return; }
-    var b = el.querySelector('#cSave'); b.disabled = true; b.textContent = 'Adding…';
+    if (old && name === old && chosen === catIcon(old)) { popPage(); return; }
+    if (name !== old && DB.badCategoryName(name)) { bad(DB.badCategoryName(name)); return; }
+    if (categoryNames(currentName()).some(function (c) { return c !== old && c.toLowerCase() === name.toLowerCase(); })) { el.querySelector('#cnWrap2').classList.add('err'); el.querySelector('#cnErr2').textContent = '“' + name + '” already exists'; return; }
+    if (old && flushing) { snack('Still syncing an entry — try again in a moment'); return; }
+    var b = el.querySelector('#cSave'); b.disabled = true; b.textContent = old ? 'Saving…' : 'Adding…';
+    if (old) { doEditCategory(old, name, chosen, function () { b.disabled = false; b.innerHTML = label; }); return; }
     guard(DB.addCategory(S.activeId, S.t, { name: name, icon: chosen }, S.user)).then(function () {
       haptic(); popPage(); snack('Added “' + name + '”'); return loadActive();
-    }).catch(function (e) { b.disabled = false; b.innerHTML = ic('tagPlus') + 'Add category'; if (!e.auth) snack('Couldn’t add: ' + e.message); });
+    }).catch(function (e) { b.disabled = false; b.innerHTML = label; if (!e.auth) snack('Couldn’t add: ' + e.message); });
   };
+}
+function openEditCategories() {
+  if (!canEdit() || !S.activeId) return;
+  var el = pushPage('<header class="appbar"><button class="iconbtn rp on-surface" data-back aria-label="Close"><svg class="i" data-i="close"></svg></button><div class="title title-l" style="padding-left:4px">Edit category</div></header>' +
+    '<div class="scroller"><div class="body-m muted" style="padding:8px 16px 12px">Select the category you want to rename or give a new icon.</div><div class="card" style="margin:0 16px">' +
+    categoryNames(currentName()).map(function (n, i) { return (i ? '<div class="divider"></div>' : '') + '<button class="pickrow rp" data-n="' + esc(n) + '"><div class="avatar">' + cic(catIcon(n)) + '</div><div class="txt body-l">' + esc(n) + '</div>' + ic('edit') + '</button>'; }).join('') +
+    '</div><div style="height:24px"></div></div>', { up: true, name: 'editcats' });
+  Array.prototype.forEach.call(el.querySelectorAll('[data-n]'), function (b) { b.onclick = function () { openAddCategory(b.getAttribute('data-n')); }; });
+}
+function doEditCategory(old, name, icon, onFail) {
+  var id = S.activeId;
+  guard(name === old ? DB.updateCategoryIcon(id, S.t, old, icon, S.user) : DB.renameCategory(id, S.t, old, { name: name, icon: icon }, S.user)).then(function () {
+    // entries still waiting on this phone must sync under the new name
+    queue.concat(recent).forEach(function (q) { if (q.sheetId === id && q.category === old) q.category = name; });
+    store('queue', queue);
+    haptic();
+    if (findPage('addcat')) popPage();
+    if (findPage('editcats')) popPage();
+    snack(name === old ? 'Icon updated' : 'Renamed to “' + name + '”');
+    S.months = {}; return loadActive();
+  }).catch(function (e) { onFail(); if (!e.auth) snack('Couldn’t save: ' + e.message); });
 }
 function openRemoveCategory() {
   if (!canEdit() || !S.activeId) return;

@@ -554,6 +554,59 @@ function removeCategory(id, t, name, mapTo, keepHistory, user) {
     });
   });
 }
+/** Why a category name can't be used, or '' if it's fine (these would break the sheet's table or totals). */
+function badCategoryName(name) {
+  if (/^[=+\-@']/.test(name) || /[*~]/.test(name)) return 'Start with a letter or number, and don’t use * or ~';
+  if (/^(total|difference)/i.test(name) || /^category$/i.test(name) || /claim/i.test(name)) return 'That word is used by the sheet itself. Choose another name';
+  return '';
+}
+/**
+ * Rename a category (and set its icon) in every month: daily entries, category tables and any formula that
+ * names it. All sheet changes go in one batchUpdate, so they apply together or not at all.
+ */
+function renameCategory(id, t, name, next, user) {
+  var to = next.name, bad = badCategoryName(to);
+  if (bad) return Promise.reject(new Error(bad));
+  return getCategories(id, t).then(function (cats) {
+    if (!cats.some(function (c) { return c.name === name; })) throw new Error('This category was changed on another phone. Refresh and try again.');
+    if (cats.some(function (c) { return c.name !== name && c.name.toLowerCase() === to.toLowerCase(); })) throw new Error('“' + to + '” already exists');
+    var all = t.months.concat(t.summaries);
+    var ranges = all.map(function (tb) { return a1(tb.name) + '!A1:F' + Math.max(tb.rowCount || 200, 20); });
+    if (!all.length) return saveRenamed(cats);
+    return api('GET', SHEETS + '/' + id + '/values:batchGet?' + ranges.map(function (r) { return 'ranges=' + encodeURIComponent(r); }).join('&')).then(function (res) {
+      var requests = [], clash = '';
+      res.valueRanges.forEach(function (vr, i) {
+        var tb = all[i], rows = vr.values || [], start = -1, end, r;
+        function replaceIn(r0, r1, col) {
+          // the exact spellings found (old hand-typed cells can carry stray spaces)
+          var seen = {};
+          for (var k = r0; k < Math.min(r1, rows.length); k++) {
+            var raw = String(cell(rows, k, col) == null ? '' : cell(rows, k, col)), v = raw.trim();
+            if (v === name) seen[raw] = true;
+            else if (v.toLowerCase() === to.toLowerCase() && to.toLowerCase() !== name.toLowerCase()) clash = clash || tb.name;
+          }
+          Object.keys(seen).forEach(function (raw) {
+            requests.push({ findReplace: { find: raw, replacement: to, matchCase: true, matchEntireCell: true, range: gr(tb.sheetId, r0, r1, col, col + 1) } });
+          });
+        }
+        if (tb.header >= 0) replaceIn(tb.header + 1, Math.max(tb.rowCount || 0, rows.length), 1);
+        for (r = 0; r < rows.length; r++) if (/^category$/i.test(str(cell(rows, r, 4)))) { start = r; break; }
+        if (start < 0) return;
+        for (end = start + 1; end < rows.length && str(cell(rows, end, 4)); end++);
+        if (end === start + 1) return;
+        replaceIn(start + 1, end, 4);
+        requests.push({ findReplace: { find: '"' + name.replace(/"/g, '""') + '"', replacement: '"' + to.replace(/"/g, '""') + '"', matchCase: true, includeFormulas: true, range: gr(tb.sheetId, start + 1, end, 5, 6) } });
+      });
+      var found = requests.some(function (q) { return q.findReplace.matchEntireCell; });
+      // Merging into a name an older month already uses would count both twice. (Not found = finishing an interrupted rename.)
+      if (clash && found) throw new Error('“' + to + '” is already used in ' + clash);
+      return (found ? api('POST', SHEETS + '/' + id + ':batchUpdate', { requests: requests }) : Promise.resolve()).then(function () { return saveRenamed(cats); });
+    });
+  });
+  function saveRenamed(cats) {
+    return saveCategories(id, t, cats.map(function (c) { return c.name === name ? Object.assign({}, c, { name: to, icon: next.icon || c.icon }) : c; }), user);
+  }
+}
 function updateCategoryIcon(id, t, name, icon, user) {
   return getCategories(id, t).then(function (cats) {
     cats.forEach(function (c) { if (c.name === name) c.icon = icon; });
@@ -568,6 +621,6 @@ window.HisaabDB = {
   share: share, listPermissions: listPermissions, removePermission: removePermission,
   tabs: tabs, month: month, addEntry: addEntry, deleteEntry: deleteEntry, updateEntry: updateEntry, moveEntry: moveEntry, setIncome: setIncome,
   createSpreadsheet: createSpreadsheet, createMonth: createMonth, ensureSettings: ensureSettings,
-  getCategories: getCategories, addCategory: addCategory, categoryUsage: categoryUsage, removeCategory: removeCategory, updateCategoryIcon: updateCategoryIcon
+  getCategories: getCategories, addCategory: addCategory, categoryUsage: categoryUsage, removeCategory: removeCategory, renameCategory: renameCategory, badCategoryName: badCategoryName, updateCategoryIcon: updateCategoryIcon
 };
 })();
