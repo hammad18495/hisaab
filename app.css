@@ -576,3 +576,16 @@ a.ditem { text-decoration: none; }
 .ask form input { flex: 1; min-width: 0; height: 48px; border: 0; outline: 0; border-radius: 24px; padding: 0 18px; font-size: 16px; background: var(--surface-c-high); } .ask form input:focus { box-shadow: 0 0 0 2px var(--primary); }
 .ask-send { width: 48px; height: 48px; border-radius: 50%; display: grid; place-items: center; flex: none; background: var(--primary); color: var(--on-primary); }
 @media (prefers-reduced-motion: reduce) { .ask, .ask-m, .typing i { animation: none; } }
+
+/* ===== contact us ===== */
+.ct-pad { padding: 0 16px; }
+.ct-topics { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; padding: 0 16px; }
+.ct-topics button { display: flex; align-items: center; gap: 10px; min-height: 56px; padding: 8px 12px; border: 1px solid var(--outline-variant); border-radius: 16px; text-align: left; }
+.ct-topics button:last-child:nth-child(odd) { grid-column: 1 / -1; }
+.ct-topics button.on { background: var(--secondary-container); color: var(--on-secondary-container); border-color: var(--primary); box-shadow: inset 0 0 0 1px var(--primary); }
+#ctMsg { display: block; width: 100%; min-height: 144px; padding: 14px 16px; border: 1px solid var(--outline); border-radius: 16px; background: transparent; font-size: 16px; line-height: 24px; outline: none; resize: none; } #ctMsg:focus { border-color: var(--primary); box-shadow: inset 0 0 0 1px var(--primary); }
+.ct-err { color: var(--error); font-size: 12px; line-height: 16px; } .ct-err:not(:empty) { padding-top: 6px; } .ct-topics + .ct-err { padding-left: 16px; }
+.ct-shot { display: flex; align-items: center; gap: 12px; padding: 8px; border-radius: 16px; background: var(--surface-c); } .ct-shot img { width: 56px; height: 72px; object-fit: cover; border-radius: 10px; } .ct-shot .txt { flex: 1; }
+.ct-fail .btn { text-decoration: none; }
+.ct-fail { margin: 16px 16px 0; padding: 16px; border-radius: 16px; background: var(--error-container); color: var(--on-error-container); display: grid; gap: 8px; justify-items: start; }
+.ct-done { min-height: 65vh; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; gap: 8px; padding: 24px; } .ct-done > div:first-child { width: 72px; height: 72px; border-radius: 50%; display: grid; place-items: center; background: var(--primary); color: var(--on-primary); margin-bottom: 8px; animation: pop .3s; } .ct-done .btn { margin-top: 16px; padding: 0 32px; }

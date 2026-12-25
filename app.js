@@ -560,6 +560,7 @@ function openDrawer() {
     '<hr>' +
     (S.sheets.some(function (s) { return s.role === 'owner'; }) ? '' : '<button class="ditem rp" id="dConnect">' + ic('link') + '<span class="lbl">Connect an existing sheet</span></button>') +
     (a ? '<a class="ditem rp" id="dOpenSheet" href="https://docs.google.com/spreadsheets/d/' + esc(a.id) + '/edit" target="_blank" rel="noopener">' + ic('open') + '<span class="lbl">Open in Google Sheets</span></a>' : '') +
+    '<button class="ditem rp" id="dContact">' + ic('comment') + '<span class="lbl">Contact us<span class="sub">Report an issue or ask for help</span></span></button>' +
     '<button class="ditem rp" id="dAbout">' + ic('info') + '<span class="lbl">About Hisaab</span></button>' +
     '<button class="ditem rp" id="dLogout">' + ic('logout') + '<span class="lbl">Sign out</span></button>' +
     '</nav>';
@@ -572,6 +573,7 @@ function openDrawer() {
   $('dShare').onclick = function () { if (!(a && isOwner())) return; closeOverlay(); openShare(); };
   $('dRequests').onclick = function () { closeOverlay(); openRequests(); };
   var c = $('dConnect'); if (c) c.onclick = function () { closeOverlay(); openConnect(); };
+  $('dContact').onclick = function () { closeOverlay(); window.HisaabContact.open({ pushPage: pushPage, popPage: popPage, esc: esc, ic: ic, haptic: haptic, snack: snack, user: S.user || {}, version: APP_VERSION }); };
   $('dAbout').onclick = function () { closeOverlay(); dialog('Hisaab ' + APP_VERSION, 'Household expenses, kept simple.<br><br>Your data lives in a Google Sheet in your own Google Drive. Hisaab has no server and never stores your expenses anywhere else.', [{ label: 'OK' }]); };
   $('dLogout').onclick = function () {
     closeOverlay();

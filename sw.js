@@ -1,6 +1,6 @@
 /* Hisaab service worker: app shell offline, never caches Google API calls */
-var CACHE = 'hisaab-202612251610';
-var SHELL = ['./', 'index.html', 'app.css?v=202612251610', 'icons.js?v=202612251610', 'db.js?v=202612251610', 'insights.js?v=202612251610', 'ask.js?v=202612251610', 'app.js?v=202612251610', 'manifest.webmanifest',
+var CACHE = 'hisaab-202612251640';
+var SHELL = ['./', 'index.html', 'app.css?v=202612251640', 'icons.js?v=202612251640', 'db.js?v=202612251640', 'insights.js?v=202612251640', 'ask.js?v=202612251640', 'contact.js?v=202612251640', 'app.js?v=202612251640', 'manifest.webmanifest',
   'icons/icon-192.png', 'icons/icon-512.png', 'img/intro-home.jpg', 'img/intro-add.jpg', 'img/intro-month.jpg', 'img/intro-share.jpg'];
 self.addEventListener('install', function (e) { e.waitUntil(caches.open(CACHE).then(function (c) { return c.addAll(SHELL); }).then(function () { return self.skipWaiting(); })); });
 self.addEventListener('activate', function (e) {
@@ -10,6 +10,7 @@ self.addEventListener('fetch', function (e) {
   var u = new URL(e.request.url);
   if (e.request.method !== 'GET' || u.origin !== location.origin) return;
   if (e.request.mode === 'navigate') {
+    if (!/\/(index\.html)?$/.test(u.pathname)) return; // privacy.html and sent.html must never replace the saved app page
     e.respondWith(fetch(e.request).then(function (r) { var c = r.clone(); caches.open(CACHE).then(function (ca) { ca.put('index.html', c); }); return r; })
       .catch(function () { return caches.match('index.html'); }));
     return;
