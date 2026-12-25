@@ -405,6 +405,16 @@ function flushQueue(manual) {
 pullToRefresh($('homeScroll'), $('ptr-home'), function () { return Promise.all([loadActive(), checkRequests()]); });
 $('homeScroll').addEventListener('scroll', function () { $('homeBar').classList.toggle('lifted', $('homeScroll').scrollTop > 4); }, { passive: true });
 $('homeRefresh').onclick = function () { loadActive(); checkRequests(); };
+$('homeInsights').onclick = function () {
+  if (!S.activeId || !S.t) { snack(S.loading ? 'Still loading your sheet — try again in a moment' : 'Connect or create a sheet first'); return; }
+  haptic();
+  var id = S.activeId;
+  window.HisaabInsights.open({
+    pushPage: pushPage, esc: esc, money: money, ic: ic, cic: cic, catIcon: catIcon, haptic: haptic, now: nowKey,
+    cats: function () { return categoryNames(currentName()); },
+    fetch: function () { return guard(DB.tabs(id)).then(function (t) { return guard(DB.allEntries(id, t)); }); }
+  });
+};
 $('homeMenu').onclick = openDrawer;
 
 function ownerLine() {

@@ -14,7 +14,7 @@ var DEFAULT_CATEGORIES = [
 ].map(function (c) { return { name: c[0], icon: c[1] }; });
 var ICON_GUESS = [
   [/grocery/i, 'cart'], [/bill/i, 'bills'], [/medic/i, 'medical'], [/fruit|vegetable|chicken/i, 'fruit'],
-  [/milk|yog/i, 'milk'], [/breakfast/i, 'breakfast'], [/wife/i, 'wife'], [/kid|aboubakar|haana|child/i, 'kids'],
+  [/milk|yog/i, 'milk'], [/breakfast/i, 'breakfast'], [/wife/i, 'wife'], [/kid|abo\w*b\w*k|haana|child/i, 'kids'],
   [/\(food|food|dining/i, 'food'], [/cloth|shopping/i, 'shirt'], [/petrol|fuel/i, 'fuel'], [/vehicle|bike|car|wash|tuning/i, 'car'],
   [/loan/i, 'loan'], [/misc/i, 'misc'], [/qurbani/i, 'qurbani'], [/other/i, 'other'], [/rent/i, 'rent'], [/internet/i, 'internet'], [/fitness|gym/i, 'fitness']
 ];
@@ -293,6 +293,49 @@ function month(id, tab) {
       summary: summary, entries: entries, categories: categories, totals: totals, sections: sections, fetchedAt: Date.now()
     };
   });
+}
+
+/** Every daily entry from every month tab, in one request. */
+function allEntries(id, t) {
+  var ms = t.months;
+  if (!ms.length) return Promise.resolve({ tabs: [], unread: [] });
+  return api('GET', SHEETS + '/' + id + '/values:batchGet?' + ms.map(function (m) { return 'ranges=' + encodeURIComponent(a1(m.name) + '!A1:E' + Math.max(m.rowCount || 200, 20)); }).join('&') + '&valueRenderOption=UNFORMATTED_VALUE').then(function (res) {
+    var unread = [];
+    var out = res.valueRanges.map(function (vr, i) {
+      var rows = vr.values || [], m = ms[i], h = m.header, head = rows[h] || [], list = [], years = {}, broken = false, key = m.key, inHand = null, r;
+      var com = 3; for (r = 3; r < 5; r++) if (/comment/i.test(str(head[r]))) com = r;
+      for (r = h + 1; r < rows.length; r++) {
+        var amt = num(cell(rows, r, 2)), cat = str(cell(rows, r, 1)), d = cell(rows, r, 0);
+        if (/^#(REF|N\/A|ERROR|VALUE)/.test(str(d))) broken = true;
+        if (!amt || /^#(REF|N\/A|ERROR|VALUE)/.test(cat)) continue;
+        list.push({ category: cat, amount: amt, comment: com === 3 && /category/i.test(str(head[3])) ? '' : str(cell(rows, r, com)), raw: d });
+        var y = typeof d === 'number' && d > 36000 ? serialToIso(d).slice(0, 4) : (str(d).match(/(20\d\d)$/) || [])[1];
+        if (y) years[y] = (years[y] || 0) + 1;
+      }
+      if (!key && list.length) { // e.g. "Medical March": month from the name, year from its dates
+        var yr = Object.keys(years).sort(function (a, b) { return years[b] - years[a]; })[0];
+        key = yr ? monthKey(m.name + ' ' + yr) : 0;
+        if (!key) unread.push(m.name);
+      }
+      list.forEach(function (e) { e.date = entryDate(e.raw, key); delete e.raw; });
+      for (r = 0; r < Math.min(4, rows.length); r++) if (/hand|balance/i.test(str(cell(rows, r, 0)))) inHand = num(cell(rows, r, 1));
+      if (broken && !list.length) unread.push(m.name);
+      return { name: m.name, key: key, inHand: inHand, entries: list };
+    });
+    return { tabs: out, unread: unread };
+  });
+}
+/** A date only if it fits its month (older sheets mix up day and month); otherwise ''. */
+function entryDate(d, key) {
+  if (!key) return '';
+  var y = Math.floor(key / 100), m = key % 100, iso = '';
+  if (typeof d === 'number' && d >= 1 && d <= 31) return Math.floor(d) <= new Date(y, m, 0).getDate() ? y + '-' + pad2(m) + '-' + pad2(Math.floor(d)) : '';
+  if (typeof d === 'number' && d > 36000) iso = serialToIso(d); else if (typeof d === 'string' && d.trim()) iso = parseTextDate(d, key) || '';
+  if (!iso) return '';
+  var p = iso.split('-').map(Number), off = function (a, b) { return Math.abs(a * 12 + b - y * 12 - m); };
+  if (off(p[0], p[1]) === 0) return iso;
+  if (p[2] === m && p[0] === y) return y + '-' + pad2(m) + '-' + pad2(p[1]);
+  return off(p[0], p[1]) === 1 ? iso : '';
 }
 
 /* ================= writes ================= */
@@ -691,7 +734,7 @@ window.HisaabDB = {
   login: login, handleRedirect: handleRedirect, logout: logout, getAuth: getAuth, tokenValid: tokenValid, me: me,
   findOwnSheet: findOwnSheet, suggestExisting: suggestExisting, fileInfo: fileInfo, markSheet: markSheet, sharedWithMe: sharedWithMe,
   share: share, listPermissions: listPermissions, removePermission: removePermission,
-  tabs: tabs, month: month, addEntry: addEntry, deleteEntry: deleteEntry, updateEntry: updateEntry, moveEntry: moveEntry, setIncome: setIncome, addOtherIncome: addOtherIncome, removeOtherIncome: removeOtherIncome,
+  tabs: tabs, month: month, allEntries: allEntries, addEntry: addEntry, deleteEntry: deleteEntry, updateEntry: updateEntry, moveEntry: moveEntry, setIncome: setIncome, addOtherIncome: addOtherIncome, removeOtherIncome: removeOtherIncome,
   createSpreadsheet: createSpreadsheet, createMonth: createMonth, ensureSettings: ensureSettings,
   getCategories: getCategories, addCategory: addCategory, categoryUsage: categoryUsage, removeCategory: removeCategory, renameCategory: renameCategory, badCategoryName: badCategoryName, updateCategoryIcon: updateCategoryIcon
 };
