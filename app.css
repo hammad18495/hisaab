@@ -643,3 +643,10 @@ a.ditem { text-decoration: none; }
 .hbtns .dn { width: 18px; height: 18px; flex: none; transform: rotate(90deg); margin-left: 2px; }
 .card > .swipe > .li { background: var(--surface-c-low); }
 .card > .swipe:first-child { border-radius: 12px 12px 0 0; } .card > .swipe:last-child { border-radius: 0 0 12px 12px; } .card > .swipe:only-child { border-radius: 12px; }
+
+/* ===== floating category list ===== */
+.section-h .catcount { display: inline-flex; align-items: center; padding: 0 4px 0 12px; margin-right: -8px; } .catcount svg { width: 18px; height: 18px; }
+.dialog.catlist { padding-top: 12px; } .catlist-top { padding-bottom: 12px; }
+.catlist-top .row { display: flex; align-items: center; justify-content: space-between; padding-right: 12px; } .catlist-top h2 { margin: 0 24px; }
+.catlist-top .swipehint { padding: 0 24px; }
+.catlist .swipe > .li { background: var(--surface-c-high); } .catlist .body { color: var(--on-surface); }
