@@ -256,7 +256,7 @@ function month(id, tab) {
         if (typeof d === 'number' && d > 36000) date = serialToIso(d);
         else if (typeof d === 'string' && d.trim()) date = parseTextDate(d, key) || '';
         if (date) lastDate = date; else date = lastDate;
-        entries.push({ row: r + 1, date: date, category: cat, amount: amt || 0, comment: str(cell(values, r, 3)), addedBy: parseAddedBy(notes[r]) });
+        entries.push({ row: r + 1, date: date, category: cat, amount: amt || 0, comment: str(cell(values, r, 3)), addedBy: parseAddedBy(notes[r]), ref: refOf(notes[r]) });
       }
     }
     var categories = [], totals = [], sections = [], catHeader = -1, end = -1;
@@ -342,21 +342,33 @@ function entryDate(d, key) {
 }
 
 /* ================= writes ================= */
+/** A date cell: a real date when the text is yyyy-mm-dd, plain text otherwise. */
+function dateCell(iso) {
+  var p = str(iso).split('-').map(Number);
+  return p.length === 3 && p.every(function (n) { return n > 0; }) ? { userEnteredValue: { numberValue: Math.round(Date.UTC(p[0], p[1] - 1, p[2]) / 864e5) + 25569 }, userEnteredFormat: { numberFormat: { type: 'DATE', pattern: 'm/d/yyyy' } } } : textCell(iso);
+}
+function refLine(ref) { return ref ? '\nref ' + ref : ''; }
+function refOf(note) { var m = /\nref (\S+)/.exec(note || ''); return m ? m[1] : ''; }
+/**
+ * Add an entry under the last one in A:D. The values and the "Added by" note (with the entry's own ref) are written
+ * in one request. If the reply gets lost and the app sends the entry again, its ref is already there, so it isn't added twice.
+ */
 function addEntry(id, tab, e) {
-  // Find the first empty row under the last entry in A:D (values.get trims trailing empty rows).
-  var first = (tab.header >= 0 ? tab.header : 5) + 2;
-  return api('GET', SHEETS + '/' + id + '/values/' + encodeURIComponent(a1(tab.name) + '!A' + first + ':D') + '?valueRenderOption=UNFORMATTED_VALUE').then(function (r) {
-    var rows = r.values || [], row = first + rows.length;
-    var grow = row > (tab.rowCount || 1000)
-      ? api('POST', SHEETS + '/' + id + ':batchUpdate', { requests: [{ appendDimension: { sheetId: tab.sheetId, dimension: 'ROWS', length: 50 } }] }).then(function () { tab.rowCount = (tab.rowCount || 0) + 50; })
-      : Promise.resolve();
-    return grow.then(function () {
-      return api('PUT', SHEETS + '/' + id + '/values/' + encodeURIComponent(a1(tab.name) + '!A' + row + ':D' + row) + '?valueInputOption=USER_ENTERED',
-        { values: [[e.date, e.category, Number(e.amount), e.comment || '']] });
-    }).then(function () {
-      if (!e.by) return;
-      return api('POST', SHEETS + '/' + id + ':batchUpdate', { requests: [{ updateCells: { range: gr(tab.sheetId, row - 1, row, 0, 1), rows: [{ values: [{ note: addedByNote(e.by) }] }], fields: 'note' } }] }).catch(function () {});
-    }).then(function () { return { row: row }; });
+  var first = (tab.header >= 0 ? tab.header : 5) + 2, max = Math.max(tab.rowCount || 200, first);
+  return api('GET', SHEETS + '/' + id + '?' + qs({ ranges: a1(tab.name) + '!A' + first + ':D' + max, fields: 'sheets(data(startRow,rowData(values(note,effectiveValue))))' })).then(function (r) {
+    var gd = ((r.sheets || [])[0] || {}).data, rows = gd && gd[0] && gd[0].rowData || [], st = gd && gd[0] && gd[0].startRow || first - 1, last = first - 1, found = 0;
+    rows.forEach(function (rd, i) {
+      var v = rd && rd.values || [];
+      if (v.some(function (c) { return c && c.effectiveValue && c.effectiveValue.stringValue !== ''; })) last = st + i + 1;
+      if (e.id && v[0] && refOf(v[0].note) === e.id) found = st + i + 1;
+    });
+    if (found) return { row: found, already: true };
+    var row = last + 1, reqs = [], a = dateCell(e.date), grow = row > (tab.rowCount || 1000);
+    if (grow) reqs.push({ appendDimension: { sheetId: tab.sheetId, dimension: 'ROWS', length: 50 } });
+    if (e.by) a.note = addedByNote(e.by) + refLine(e.id);
+    reqs.push({ updateCells: { range: gr(tab.sheetId, row - 1, row, 0, 1), rows: [{ values: [a] }], fields: 'userEnteredValue,userEnteredFormat.numberFormat,note' } });
+    reqs.push({ updateCells: { range: gr(tab.sheetId, row - 1, row, 1, 4), rows: [{ values: [textCell(e.category), { userEnteredValue: { numberValue: Number(e.amount) } }, textCell(e.comment)] }], fields: 'userEnteredValue' } });
+    return api('POST', SHEETS + '/' + id + ':batchUpdate', { requests: reqs }).then(function () { if (grow) tab.rowCount = (tab.rowCount || 0) + 50; return { row: row }; });
   });
 }
 function deleteEntry(id, tab, e) {
@@ -445,9 +457,9 @@ function restoreTrash(id, t, trashId, category) {
     if (!tab) throw new Error('The month “' + x.tab + '” is no longer in your sheet, so this entry can’t go back');
     var first = (tab.header >= 0 ? tab.header : 5) + 2;
     return api('GET', SHEETS + '/' + id + '/values/' + encodeURIComponent(a1(tab.name) + '!A' + first + ':D') + '?valueRenderOption=UNFORMATTED_VALUE').then(function (r) {
-      var row = first + (r.values || []).length, reqs = [], p = x.date.split('-').map(Number);
+      var row = first + (r.values || []).length, reqs = [];
       if (row > (tab.rowCount || 1000)) { reqs.push({ appendDimension: { sheetId: tab.sheetId, dimension: 'ROWS', length: 50 } }); tab.rowCount = (tab.rowCount || 0) + 50; }
-      var d = p.length === 3 && p.every(function (n) { return n > 0; }) ? { userEnteredValue: { numberValue: Math.round(Date.UTC(p[0], p[1] - 1, p[2]) / 864e5) + 25569 }, userEnteredFormat: { numberFormat: { type: 'DATE', pattern: 'm/d/yyyy' } } } : textCell(x.date);
+      var d = dateCell(x.date);
       if (x.addedBy) d.note = addedByNote(x.addedBy, x.addedBy.at);
       reqs.push({ updateCells: { range: gr(tab.sheetId, row - 1, row, 0, 1), rows: [{ values: [d] }], fields: 'userEnteredValue,userEnteredFormat.numberFormat,note' } });
       reqs.push({ updateCells: { range: gr(tab.sheetId, row - 1, row, 1, 4), rows: [{ values: [textCell(category || x.category), { userEnteredValue: { numberValue: x.amount } }, textCell(x.comment)] }], fields: 'userEnteredValue' } });
@@ -467,6 +479,7 @@ function updateEntry(id, tab, e, next, user) {
     var d = new Date();
     var edited = 'Edited by ' + (user && user.name || 'Someone') + ' <' + (user && user.email || '') + '>\n' + isoOf(d) + ' ' + pad2(d.getHours()) + ':' + pad2(d.getMinutes());
     var note = e.addedBy ? 'Added by ' + (e.addedBy.name || '') + ' <' + (e.addedBy.email || '') + '>\n' + (e.addedBy.at ? e.addedBy.at + '\n' : '') + '(via Hisaab)\n' + edited : edited + '\n(via Hisaab)';
+    note += refLine(e.ref);
     return api('POST', SHEETS + '/' + id + ':batchUpdate', { requests: [{ updateCells: { range: gr(tab.sheetId, e.row - 1, e.row, 0, 1), rows: [{ values: [{ note: note }] }], fields: 'note' } }] }).catch(function () {});
   }).then(function () { return { row: e.row }; });
 }

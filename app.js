@@ -3,7 +3,7 @@
 'use strict';
 var DB = window.HisaabDB;
 var ICONS = window.HISAAB_ICONS.ui, CAT_ICONS = window.HISAAB_ICONS.cats;
-var APP_VERSION = '2.1';
+var APP_VERSION = '2.1.1';
 var MONTHS = DB.MONTHS;
 
 /* ================= small utils ================= */
@@ -68,7 +68,7 @@ var S = {
   loading: false, error: null, sort: store('sort') || 'sheet',
   requests: [], suggestions: null
 };
-var queue = store('queue') || [];          // {id, sheetId, tab, category, amount, comment, date}
+var queue = store('queue') || [];          // {id, sheetId, tab, tabId, category, amount, comment, date}
 var recent = [];
 function active() { return S.sheets.filter(function (s) { return s.id === S.activeId; })[0] || null; }
 function canEdit() { var a = active(); return !!a && a.role !== 'view'; }
@@ -329,6 +329,11 @@ function removeSheet(id) {
 
 /* ================= data loading ================= */
 function acceptMonth(d) {
+  // An entry already in the sheet is no longer waiting, even if the reply to sending it never arrived.
+  var refs = {}; (d.entries || []).forEach(function (e) { if (e.ref) refs[e.ref] = 1; });
+  var n = queue.length; queue = queue.filter(function (q) { return !(q.sheetId === S.activeId && refs[q.id]); });
+  if (queue.length !== n) store('queue', queue);
+  recent = recent.filter(function (r) { return !(r.sheetId === S.activeId && refs[r.id]); });
   recent = recent.filter(function (r) {
     if (r.sheetId !== S.activeId || r.tab !== d.tab) return true;
     return Date.now() - r.sentAt < 180000 && !(d.entries || []).some(function (e) { return e.category === r.category && Number(e.amount) === Number(r.amount) && e.date === r.date; });
@@ -386,23 +391,77 @@ function newRequestCount() {
 }
 
 var flushing = false;
+/** The month an unsynced entry belongs to: the same tab (even if renamed), else the same name, else the only tab for that month. */
+function monthForQueued(q) {
+  var ms = S.t ? S.t.months : [];
+  var hit = q.tabId != null && ms.filter(function (m) { return m.sheetId === q.tabId; })[0] || ms.filter(function (m) { return m.name === q.tab; })[0];
+  if (hit) return hit;
+  var key = DB.monthKey(q.tab), same = key ? ms.filter(function (m) { return m.key === key; }) : [];
+  return same.length === 1 ? same[0] : null;
+}
+/** Points waiting entries at their month's current name. Returns the ones whose month is gone: they stay on the phone until the user decides. */
+function placeQueue() {
+  if (!S.t) return [];
+  var changed = false, lost = [];
+  queue.forEach(function (q) {
+    if (q.sheetId !== S.activeId) return;
+    var m = monthForQueued(q);
+    if (!m) { lost.push(q); return; }
+    if (q.tab !== m.name || q.tabId !== m.sheetId) { q.tab = m.name; q.tabId = m.sheetId; changed = true; }
+  });
+  if (changed) store('queue', queue);
+  return lost;
+}
+var staleFix = 0;
+/** Only one open copy of Hisaab on this phone sends at a time (the app and a browser tab share the same waiting list). */
+function sendOne(sid, item) {
+  var go = function () {
+    if (!(store('queue') || []).some(function (q) { return q.id === item.id; })) return { gone: true };
+    return DB.addEntry(sid, tabInfo(item.tab), item);
+  };
+  return navigator.locks && navigator.locks.request ? navigator.locks.request('hisaab-send', go) : Promise.resolve().then(go);
+}
 function flushQueue(manual) {
-  var mine = queue.filter(function (q) { return q.sheetId === S.activeId; });
-  if (flushing || !mine.length || !S.t) return Promise.resolve();
+  if (flushing || !S.t) return Promise.resolve();
+  queue = store('queue') || [];
+  var lost = placeQueue();
+  var mine = queue.filter(function (q) { return q.sheetId === S.activeId && lost.indexOf(q) < 0; });
+  if (!mine.length) return Promise.resolve();
   flushing = true;
-  var item = mine[0], info = tabInfo(item.tab);
-  if (!info) { flushing = false; queue = queue.filter(function (q) { return q !== item; }); store('queue', queue); return Promise.resolve(); }
-  return guard(DB.addEntry(S.activeId, info, item)).then(function (res) {
-    queue = queue.filter(function (q) { return q.id !== item.id; }); store('queue', queue);
-    recent.push(Object.assign({}, item, { row: res.row, sentAt: Date.now() }));
+  var item = mine[0], sid = S.activeId;
+  return guard(sendOne(sid, item)).then(function (res) {
+    queue = (store('queue') || []).filter(function (q) { return q.id !== item.id; }); store('queue', queue);
+    if (!res.gone) recent.push(Object.assign({}, item, { row: res.row, sentAt: Date.now() }));
     flushing = false;
-    if (queue.some(function (q) { return q.sheetId === S.activeId; })) return flushQueue(manual);
+    var left = placeQueue();
+    if (queue.some(function (q) { return q.sheetId === S.activeId && left.indexOf(q) < 0; })) return flushQueue(manual);
     renderHome(); refreshOpenMonth(item.tab);
     setTimeout(function () { loadMonth(item.tab); }, 1500);
   }).catch(function (e) {
     flushing = false; renderHome();
+    // The month may have been renamed or deleted since this phone last looked: read the list of months again, which also retries.
+    if (e.status === 400 && sid === S.activeId && Date.now() - staleFix > 30000) { staleFix = Date.now(); return loadActive(); }
     if (!e.auth && (manual || !e.offline)) snack('Not synced yet: ' + e.message, 'Retry', function () { flushQueue(true); });
   });
+}
+/** Ask where an entry should go when its month is no longer in the sheet. */
+function openLost() {
+  var lost = placeQueue(), q = lost[0];
+  if (!q) { renderHome(); return; }
+  var months = S.t.months.filter(function (m) { return m.key; }).slice(0, 12), pick = null;
+  dialog('Where should this entry go?', '<div class="body-m" style="padding:0 24px 12px">' + entryLine(q) + '<br><br>Its month “' + esc(q.tab) + '” is no longer in your sheet.' + (lost.length > 1 ? ' ' + (lost.length - 1) + ' more to check after this.' : '') + '</div>' +
+    months.map(function (m) { return '<button class="radio-li rp body-l" data-m="' + esc(m.name) + '"><span class="radio"></span><span>' + esc(m.name) + '</span></button>'; }).join(''),
+    [{ label: 'Not now' }, { label: 'Delete', danger: true, run: function () {
+      dialog('Delete this entry?', entryLine(q) + '<br><br>It was never synced, so it can’t go to the trash. This deletes it for good.', [{ label: 'Cancel', run: openLost }, { label: 'Delete', danger: true, run: function () {
+        queue = queue.filter(function (x) { return x.id !== q.id; }); store('queue', queue); snack('Entry deleted'); renderHome(); if (lost.length > 1) openLost();
+      } }]);
+    } }, { label: 'Move', keep: true, run: function () {
+      if (!pick) { snack('Choose a month first'); return; }
+      var m = tabInfo(pick); q.tab = m.name; q.tabId = m.sheetId; store('queue', queue);
+      closeOverlay(); snack(money(q.amount) + ' moved to ' + m.name); renderHome(); refreshOpenMonth(m.name); flushQueue(true);
+      if (lost.length > 1) openLost();
+    } }], { list: true, noPad: true });
+  Array.prototype.forEach.call($('overlay').querySelectorAll('[data-m]'), function (b) { b.onclick = function () { pick = b.getAttribute('data-m'); Array.prototype.forEach.call($('overlay').querySelectorAll('[data-m]'), function (x) { x.classList.toggle('on', x === b); }); }; });
 }
 
 /* ================= HOME ================= */
@@ -450,7 +509,8 @@ function renderHome() {
   html += '<div class="greet"><div class="body-l muted">' + (hr < 12 ? 'Good morning' : hr < 17 ? 'Good afternoon' : 'Good evening') + (S.user && S.user.name ? ', ' + esc(firstName(S.user.name)) : '') + '</div></div>';
   html += ownerLine();
   if (S.error) html += '<div class="banner err" style="margin-top:0;margin-bottom:12px">' + ic('cloudOff') + '<div class="body-m">' + esc(S.error) + '</div><button class="textbtn rp" id="retryBtn" style="color:inherit">Retry</button></div>';
-  var pend = queue.filter(function (q) { return q.sheetId === S.activeId; }).length;
+  var lost = placeQueue(), pend = queue.filter(function (q) { return q.sheetId === S.activeId && lost.indexOf(q) < 0; }).length;
+  if (lost.length) html += '<div class="banner err" style="margin-top:0;margin-bottom:12px">' + ic('info') + '<div class="body-m">' + (lost.length > 1 ? lost.length + ' entries aren’t saved in your sheet, because their month was removed' : '1 entry isn’t saved in your sheet, because its month was removed') + '</div><button class="textbtn rp" id="lostBtn" style="color:inherit">Fix</button></div>';
   if (pend) html += '<div class="banner" style="margin-top:0;margin-bottom:12px">' + ic('sync') + '<div class="body-m">' + pend + ' entr' + (pend > 1 ? 'ies' : 'y') + ' waiting to sync</div><button class="textbtn rp" id="syncBtn" style="color:inherit">Sync now</button></div>';
 
   var hasMonth = !!(a && S.t && S.t.months.length);
@@ -511,6 +571,7 @@ function renderHome() {
   var badge = $('menuBadge'), n = newRequestCount(); if (badge) { badge.textContent = n; badge.classList.toggle('hidden', !n); }
 }
 function bindHome() {
+  if ($('lostBtn')) $('lostBtn').onclick = openLost;
   var t, cur = currentName();
   if ((t = $('curCard')) && cur) t.onclick = function () { openMonth(cur); };
   if ((t = $('actAdd'))) t.onclick = function () { haptic(); openAdd({ tab: cur }); };
@@ -1000,14 +1061,15 @@ function openAdd(opts) {
   });
   if (!ed) setTimeout(function () { amt.focus(); }, 280);
   function save() {
+    if (el.classList.contains('out')) return; // already saved and closing: a second tap must not save again
     var a = Number(amt.value.replace(/[^0-9]/g, ''));
     if (!a) { el.querySelector('#fAmtWrap').classList.add('err'); el.querySelector('#fAmtErr').textContent = 'Enter an amount'; amt.focus(); return; }
     if (!chosen) { el.querySelector('#fCatErr').textContent = 'Choose a category'; el.querySelector('#fCats').scrollIntoView({ behavior: 'smooth', block: 'center' }); return; }
     haptic();
     if (ed) { saveEdit(ed, { tab: target, category: chosen, amount: a, comment: com.value.trim(), date: date.value || ed.date || today() }); return; }
     var by = { name: (S.user && S.user.name) || '', email: (S.user && S.user.email) || '' };
-    var entry = { id: 'q' + Date.now(), sheetId: S.activeId, tab: target, category: chosen, amount: a, comment: com.value.trim(), date: date.value || today(), by: by, addedBy: { name: by.name, email: by.email, at: '' } };
-    queue.push(entry); store('queue', queue);
+    var entry = { id: 'q' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7), sheetId: S.activeId, tab: target, tabId: (tabInfo(target) || {}).sheetId, category: chosen, amount: a, comment: com.value.trim(), date: date.value || today(), by: by, addedBy: { name: by.name, email: by.email, at: '' } };
+    queue = store('queue') || []; queue.push(entry); store('queue', queue);
     popPage(); renderHome(); refreshOpenMonth(target);
     snack(money(a) + ' added to ' + target + ' · ' + chosen);
     flushQueue();
@@ -1019,7 +1081,7 @@ function saveEdit(e, n) {
   if (same) { popPage(); return; }
   // Not synced yet: just change the queued entry on this phone.
   if (e.pending) {
-    queue.forEach(function (q) { if (q.id === e.id) Object.assign(q, n); }); store('queue', queue);
+    queue.forEach(function (q) { if (q.id === e.id) Object.assign(q, n, { tabId: (tabInfo(n.tab) || {}).sheetId }); }); store('queue', queue);
     popPage(); closeDetail(); renderHome(); refreshOpenMonth(e.tab); if (n.tab !== e.tab) refreshOpenMonth(n.tab);
     snack('Entry updated'); flushQueue(); return;
   }

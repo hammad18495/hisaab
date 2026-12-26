@@ -1,6 +1,6 @@
 /* Hisaab service worker: app shell offline, never caches Google API calls */
-var CACHE = 'hisaab-202612261345';
-var SHELL = ['./', 'index.html', 'app.css?v=202612261345', 'icons.js?v=202612261345', 'db.js?v=202612261345', 'insights.js?v=202612261345', 'ask.js?v=202612261345', 'contact.js?v=202612261345', 'app.js?v=202612261345', 'manifest.webmanifest',
+var CACHE = 'hisaab-202612261700';
+var SHELL = ['./', 'index.html', 'app.css?v=202612261700', 'icons.js?v=202612261700', 'db.js?v=202612261700', 'insights.js?v=202612261700', 'ask.js?v=202612261700', 'contact.js?v=202612261700', 'app.js?v=202612261700', 'manifest.webmanifest',
   'icons/icon-192.png', 'icons/icon-512.png', 'img/intro-home.jpg', 'img/intro-add.jpg', 'img/intro-month.jpg', 'img/intro-share.jpg'];
 self.addEventListener('install', function (e) { e.waitUntil(caches.open(CACHE).then(function (c) { return c.addAll(SHELL); }).then(function () { return self.skipWaiting(); })); });
 self.addEventListener('activate', function (e) {
