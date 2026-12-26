@@ -3,7 +3,7 @@
 'use strict';
 var DB = window.HisaabDB;
 var ICONS = window.HISAAB_ICONS.ui, CAT_ICONS = window.HISAAB_ICONS.cats;
-var APP_VERSION = '2.1.1';
+var APP_VERSION = '2.2';
 var MONTHS = DB.MONTHS;
 
 /* ================= small utils ================= */
@@ -559,13 +559,14 @@ function renderHome() {
     '<button class="btn outlined rp" id="catRemove"' + (catOk ? '' : ' disabled') + '>' + ic('tagMinus') + 'Remove category</button>' +
     '<button class="btn outlined rp" id="catEdit" style="grid-column:1/-1"' + (catOk ? '' : ' disabled') + '>' + ic('edit') + 'Edit category</button></div>';
   if (hasMonth && d) {
-    var rec = entriesFor(cur).slice(0, 5);
-    html += '<div class="section-h"><div class="title-s">Recent in ' + esc(cur) + '</div>' + (rec.length ? '<button class="textbtn rp label-l" id="seeAll">See all</button>' : '') + '</div>';
-    html += rec.length ? '<div class="card" style="margin:0 16px">' + rec.map(function (e, i) { return (i ? '<div class="divider"></div>' : '') + entryRow(e, 'r' + i); }).join('') + '</div>'
+    var all = entriesFor(cur), many = homeCount(), rec = all.slice(0, many), sw = canEdit();
+    html += '<div class="section-h"><div class="title-s">Recent in ' + esc(cur) + '</div>' + (rec.length ? '<div class="hbtns"><button class="textbtn rp label-l" id="homeN" aria-haspopup="dialog" aria-label="Entries to show, now ' + many + '">Show ' + many + ic('chevron', 'dn') + '</button><button class="textbtn rp label-l" id="seeAll">See all</button></div>' : '') + '</div>';
+    if (rec.length && sw && !store('swipeSeen')) html += '<div class="swipehint body-s muted" style="padding:0 16px 10px">' + ic('info') + 'Swipe an entry left to delete it, or right to edit it.</div>';
+    html += rec.length ? '<div class="card" style="margin:0 16px">' + rec.map(function (e, i) { return (i ? '<div class="divider"></div>' : '') + (sw ? swipeRow(entryRow(e, 'r' + i)) : entryRow(e, 'r' + i)); }).join('') + '</div>' + (all.length > 5 ? '<div class="body-s muted" style="text-align:center;padding:12px 0 0">Showing ' + (rec.length < all.length ? rec.length + ' of ' : 'all ') + all.length + ' entries</div>' : '')
       : '<div class="card body-m muted" style="margin:0 16px;padding:20px 16px">No entries yet this month.' + (canEdit() ? ' Tap “Add entry” to record your first expense.' : '') + '</div>';
     html += '<div class="body-s muted" style="text-align:center;padding:20px 0 0">Synced ' + ago(d.fetchedAt) + ' · Pull down to refresh</div>';
     body.innerHTML = html;
-    rec.forEach(function (e, i) { var b = body.querySelector('[data-e="r' + i + '"]'); if (b) b.onclick = function () { openDetail(e); }; });
+    rec.forEach(function (e, i) { var b = body.querySelector('[data-e="r' + i + '"]'); if (!b) return; b.onclick = function () { openDetail(e); }; if (sw) bindSwipe(b, e); });
   } else body.innerHTML = html;
   bindHome();
   var badge = $('menuBadge'), n = newRequestCount(); if (badge) { badge.textContent = n; badge.classList.toggle('hidden', !n); }
@@ -581,11 +582,20 @@ function bindHome() {
   if ((t = $('catAdd'))) t.onclick = function () { openAddCategory(); };
   if ((t = $('catEdit'))) t.onclick = function () { openEditCategories(); };
   if ((t = $('catRemove'))) t.onclick = function () { openRemoveCategory(); };
+  if ((t = $('homeN'))) t.onclick = openHomeCount;
   if ((t = $('seeAll'))) t.onclick = function () { openMonth(cur, 'daily'); };
   if ((t = $('retryBtn'))) t.onclick = function () { S.activeId ? loadActive() : startApp(); };
   if ((t = $('syncBtn'))) t.onclick = function () { flushQueue(true); };
   if ((t = $('useSuggest'))) t.onclick = function () { connectSheet(S.suggestions[0].id); };
   if ((t = $('ownerLine'))) t.onclick = openDrawer;
+}
+/** How many recent entries Home lists. Remembered on this phone. */
+var HOME_COUNTS = [5, 10, 20, 50, 100];
+function homeCount() { var n = Number(store('homeCount')); return HOME_COUNTS.indexOf(n) >= 0 ? n : 5; }
+function openHomeCount() {
+  var now = homeCount();
+  dialog('Entries on Home', HOME_COUNTS.map(function (n) { return '<button class="radio-li rp body-l' + (n === now ? ' on' : '') + '" data-n="' + n + '"><span class="radio"></span><span>Recent ' + n + '</span></button>'; }).join(''), [{ label: 'Cancel' }], { list: true });
+  Array.prototype.forEach.call($('overlay').querySelectorAll('[data-n]'), function (b) { b.onclick = function () { store('homeCount', Number(b.getAttribute('data-n'))); closeOverlay(); renderHome(); }; });
 }
 function entriesFor(name) {
   var d = S.months[name] || {};
@@ -891,7 +901,7 @@ function renderDaily(el, d) {
     html += groups.map(function (day) {
       return '<div class="dayhead"><div class="title-s">' + esc(niceDate(day)) + '</div><div class="title-s num">' + money(sum(byDay[day])) + '</div></div>' + byDay[day].map(function (e) {
         var r = entryRow(e, 'd' + rows.indexOf(e));
-        return canEdit() ? '<div class="swipe"><div class="sw-bg sw-edit">' + ic('edit') + '<span class="label-l">Edit</span></div><div class="sw-bg sw-del"><span class="label-l">Delete</span>' + ic('del') + '</div>' + r + '</div>' : r;
+        return canEdit() ? swipeRow(r) : r;
       }).join('');
     }).join('');
   }
@@ -903,6 +913,7 @@ function renderDaily(el, d) {
   var on = body.querySelector('[data-chips] .on'); if (on) body.querySelector('[data-chips]').scrollLeft = on.offsetLeft - 16;
   Array.prototype.forEach.call(body.querySelectorAll('[data-e]'), function (b) { var e = rows[+b.getAttribute('data-e').slice(1)]; b.onclick = function () { openDetail(e); }; if (b.parentNode.classList.contains('swipe')) bindSwipe(b, e); });
 }
+function swipeRow(r) { return '<div class="swipe"><div class="sw-bg sw-edit">' + ic('edit') + '<span class="label-l">Edit</span></div><div class="sw-bg sw-del"><span class="label-l">Delete</span>' + ic('del') + '</div>' + r + '</div>'; }
 /** Swipe an entry row: left asks to delete, right asks to edit. Nothing happens without the confirmation. */
 function bindSwipe(b, e) {
   var x0 = null, y0 = 0, dx = 0, lock = '', box = b.parentNode, LIMIT = 72, moved = false;

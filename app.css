@@ -636,3 +636,10 @@ a.ditem { text-decoration: none; }
 .swipehint { display: flex; align-items: center; gap: 8px; padding: 10px 16px 0; } .swipehint svg { width: 18px; height: 18px; }
 .trashcard { margin: 0 16px 10px; } .trashcard .li { min-height: 64px; }
 .trashacts { display: flex; justify-content: flex-end; align-items: center; gap: 8px; padding: 8px 12px 12px; } .trashacts .btn { min-width: 0; padding: 0 20px; }
+
+/* ===== how many entries Home shows ===== */
+.hbtns { display: flex; align-items: center; flex: none; margin-right: -8px; }
+.section-h .hbtns .textbtn { display: inline-flex; align-items: center; padding: 0 8px; white-space: nowrap; }
+.hbtns .dn { width: 18px; height: 18px; flex: none; transform: rotate(90deg); margin-left: 2px; }
+.card > .swipe > .li { background: var(--surface-c-low); }
+.card > .swipe:first-child { border-radius: 12px 12px 0 0; } .card > .swipe:last-child { border-radius: 0 0 12px 12px; } .card > .swipe:only-child { border-radius: 12px; }
