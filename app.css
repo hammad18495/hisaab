@@ -650,3 +650,27 @@ a.ditem { text-decoration: none; }
 .catlist-top .row { display: flex; align-items: center; justify-content: space-between; padding-right: 12px; } .catlist-top h2 { margin: 0 24px; }
 .catlist-top .swipehint { padding: 0 24px; }
 .catlist .swipe > .li { background: var(--surface-c-high); } .catlist .body { color: var(--on-surface); }
+
+/* ===== money story: choosing the time ===== */
+.ins-when { display: flex; align-items: center; justify-content: center; gap: 4px; padding: 4px 16px 10px; }
+.ins-pick { flex: 1; min-width: 0; height: 48px; padding: 0 14px 0 16px; display: flex; align-items: center; gap: 10px; border-radius: 24px; background: var(--secondary-container); color: var(--on-secondary-container); }
+.ins-pick span { flex: 1; min-width: 0; text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .ins-pick svg { width: 20px; height: 20px; flex: none; } .ins-pick svg:last-child { transform: rotate(90deg); }
+.ins-when [data-step="-1"] svg, .ins-ch [data-mv="-1"] svg { transform: rotate(180deg); } .ins-when button:disabled, .ins-ch button:disabled { opacity: .3; }
+.dialog.ins-dlg { padding-top: 12px; height: min(80vh, 600px); } .ins-dlg { overflow: hidden; } .ins-dlg > .body { flex: 1; color: var(--on-surface); } .dialog.ins-dlg:has(.acts.hidden) { padding-bottom: 0; } .ins-dlg:has(.acts.hidden) > .body { border-bottom: 0; }
+.ins-dt { display: flex; align-items: center; justify-content: space-between; padding-right: 12px; } .ins-dt h2 { margin: 0 24px; }
+.ins-seg { display: grid; grid-template-columns: repeat(3, 1fr); margin: 8px 20px 16px; border: 1px solid var(--outline); border-radius: 22px; overflow: hidden; } .ins-seg button { height: 44px; } .ins-seg button + button { border-left: 1px solid var(--outline); } .ins-seg .on { background: var(--secondary-container); color: var(--on-secondary-container); }
+.ins-opt { display: flex; align-items: center; gap: 16px; width: 100%; min-height: 60px; padding: 8px 24px; text-align: left; } .ins-opt .txt { flex: 1; min-width: 0; display: grid; } .ins-opt .num { white-space: nowrap; }
+.ins-opt.on .radio { border-color: var(--primary); } .ins-opt.on .radio::after { content: ""; width: 10px; height: 10px; border-radius: 50%; background: var(--primary); }
+.ins-y { padding: 16px 24px 8px; } .ins-mg { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; padding: 0 20px; }
+.ins-mg button { height: 56px; border-radius: 14px; background: var(--surface-c-highest); display: flex; flex-direction: column; align-items: center; justify-content: center; } .ins-mg button:disabled { background: none; opacity: .38; } .ins-mg .on { background: var(--primary); color: var(--on-primary); }
+.ins-cal { padding: 8px 20px 16px; } .ins-ch { display: flex; align-items: center; justify-content: space-between; margin-bottom: 4px; }
+.ins-cg { display: grid; grid-template-columns: repeat(7, 1fr); row-gap: 4px; margin-bottom: 12px; text-align: center; } .ins-cg b { font-weight: 500; padding: 4px 0; }
+.ins-cg button { position: relative; height: 42px; font-size: 14px; } .ins-cg button span { position: relative; } .ins-cg button:disabled { opacity: .35; }
+.ins-cg i { position: absolute; inset: 2px 0; margin: auto; width: 38px; max-width: 100%; border-radius: 12px; background: var(--primary); }
+.ins-cg .now span { text-decoration: underline; text-underline-offset: 4px; text-decoration-thickness: 2px; font-weight: 700; }
+.ins-cg .in { background: var(--secondary-container); } .ins-cg .in i { opacity: 0 !important; } .ins-cg .on { color: var(--on-primary); font-weight: 700; } .ins-cg .on i { opacity: 1 !important; }
+.ins-dlg .acts { align-items: center; } .ins-sel { flex: 1; min-width: 0; display: grid; padding-left: 8px; } .ins-dlg .acts button:disabled { opacity: .38; }
+.ins-inc { margin: 16px 16px 0; padding: 16px; border-radius: 24px; background: var(--surface-c); } .ins-incr { display: flex; justify-content: space-between; gap: 12px; } .ins-incr .title-l { font-weight: 700; }
+.ins-inct { height: 12px; margin: 14px 0 10px; border-radius: 6px; overflow: hidden; background: var(--track, var(--surface-c-highest)); } .ins-inct i { display: block; height: 100%; border-radius: 6px; background: var(--primary); transform: scaleX(0); transform-origin: left; transition: transform .9s cubic-bezier(.2,0,0,1); } .in .ins-inct i { transform: none; } .ins-inct.over i { background: var(--error); }
+.ins-ticks { display: flex; justify-content: space-between; margin-top: 6px; } .ins-names { display: flex; margin-top: 6px; } .ins-names span { flex: 1; text-align: center; }
+@media (prefers-reduced-motion: reduce) { .rv .ins-inct i { transform: none; } }

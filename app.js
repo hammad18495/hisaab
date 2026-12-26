@@ -3,7 +3,7 @@
 'use strict';
 var DB = window.HisaabDB;
 var ICONS = window.HISAAB_ICONS.ui, CAT_ICONS = window.HISAAB_ICONS.cats;
-var APP_VERSION = '2.2';
+var APP_VERSION = '2.3';
 var MONTHS = DB.MONTHS;
 
 /* ================= small utils ================= */
@@ -473,7 +473,7 @@ $('homeInsights').onclick = function () {
   haptic();
   var id = S.activeId;
   window.HisaabInsights.open({
-    pushPage: pushPage, esc: esc, money: money, ic: ic, cic: cic, catIcon: catIcon, haptic: haptic, now: nowKey,
+    pushPage: pushPage, esc: esc, money: money, ic: ic, cic: cic, catIcon: catIcon, haptic: haptic, now: nowKey, today: today, dialog: dialog, closeOverlay: closeOverlay,
     cats: function () { return categoryNames(currentName()); },
     fetch: function () { return guard(DB.tabs(id)).then(function (t) { return guard(DB.allEntries(id, t)); }); }
   });

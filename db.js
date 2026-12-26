@@ -175,7 +175,7 @@ function removePermission(id, permId) { return api('DELETE', DRIVE + '/' + id + 
 
 /* ================= spreadsheet structure ================= */
 function meta(id) {
-  return api('GET', SHEETS + '/' + id + '?' + qs({ fields: 'properties(title,timeZone),sheets(properties(sheetId,title,index,hidden,gridProperties(rowCount,columnCount)))' }));
+  return api('GET', SHEETS + '/' + id + '?' + qs({ fields: 'developerMetadata(metadataId),properties(title,timeZone),sheets(properties(sheetId,title,index,hidden,gridProperties(rowCount,columnCount)))' }));
 }
 function readSettings(id, m) {
   var has = m.sheets.some(function (s) { return s.properties.title === SETTINGS_TAB; });
@@ -349,34 +349,82 @@ function dateCell(iso) {
 }
 function refLine(ref) { return ref ? '\nref ' + ref : ''; }
 function refOf(note) { var m = /\nref (\S+)/.exec(note || ''); return m ? m[1] : ''; }
+/* ---------- saving when several phones use the same sheet ----------
+   Every save carries the next number of a hidden counter in the sheet (developer metadata, no cells). Google refuses a
+   number that is already taken, and then nothing of that save is written. So if another phone saved after this one read
+   the sheet, this one reads again and retries, and never writes on top of the other entry. */
+var SEQ = 770000000, SEQ_KEEP = 30;
+function seqOf(r) { return (r.developerMetadata || []).reduce(function (a, m) { var n = m.metadataId - SEQ; return n > a && n < 1e7 ? n : a; }, 0); }
+function save(id, seq, reqs) {
+  var head = [{ createDeveloperMetadata: { developerMetadata: { metadataId: SEQ + seq + 1, metadataKey: 'hisaab-save', metadataValue: String(seq + 1), location: { spreadsheet: true }, visibility: 'DOCUMENT' } } }];
+  if (seq >= SEQ_KEEP) head.push({ deleteDeveloperMetadata: { dataFilter: { developerMetadataLookup: { metadataId: SEQ + seq + 1 - SEQ_KEEP } } } });
+  return api('POST', SHEETS + '/' + id + ':batchUpdate', { requests: head.concat(reqs) }).catch(function (e) {
+    if (e.status === 400 && /metadata.*already exists/i.test(e.message)) e.clash = true;
+    throw e;
+  });
+}
+/** Runs work() (read, then save) again whenever another phone saved in between. */
+function retry(work, n) {
+  n = n || 1;
+  return work().catch(function (e) {
+    if (!e.clash) throw e;
+    if (n >= 8) throw new Error('Someone else is saving at the same time. Please try again.');
+    return new Promise(function (ok) { setTimeout(ok, 80 * n + Math.random() * 250); }).then(function () { return retry(work, n + 1); });
+  });
+}
+/** The entry rows (A:D) of a month tab, with their notes, and the save counter as it was when they were read. */
+function readRows(id, tab) {
+  var first = (tab.header >= 0 ? tab.header : 5) + 2; // open-ended, in case another phone made the tab longer
+  return api('GET', SHEETS + '/' + id + '?' + qs({ ranges: a1(tab.name) + '!A' + first + ':D', fields: 'developerMetadata(metadataId),sheets(data(startRow,rowData(values(note,effectiveValue))))' })).then(function (r) {
+    var gd = ((r.sheets || [])[0] || {}).data, d = gd && gd[0] || {}, st = d.startRow || first - 1, out = { seq: seqOf(r), rows: [], last: first - 1 };
+    (d.rowData || []).forEach(function (rd, i) {
+      var c = rd && rd.values || [], v = [0, 1, 2, 3].map(function (k) { var x = c[k] && c[k].effectiveValue || {}; return x.numberValue != null ? x.numberValue : x.stringValue != null ? x.stringValue : x.boolValue != null ? x.boolValue : x.errorValue ? '#ERROR' : ''; });
+      var row = st + i + 1;
+      if (v.some(function (x) { return x !== ''; })) out.last = row;
+      out.rows.push({ row: row, v: v, ref: refOf(c[0] && c[0].note) });
+    });
+    return out;
+  });
+}
+/** Where an entry is now. It may have moved up or down since this phone last looked. */
+function findRow(snap, e) {
+  var same = snap.rows.filter(function (x) { return str(x.v[1]) === str(e.category) && (num(x.v[2]) || 0) === (num(e.amount) || 0) && str(x.v[3]) === str(e.comment); });
+  var ref = e.ref || (e.local && e.id) || '';
+  var hit = ref ? same.filter(function (x) { return x.ref === ref; })[0] : same.filter(function (x) { return x.row === e.row; })[0];
+  if (!hit) throw new Error('This entry changed in the sheet. Refresh and try again.');
+  return hit.row;
+}
+/** Requests that put an entry in a row. */
+function entryCells(tab, row, e, note) {
+  var a = dateCell(e.date), f = 'userEnteredValue,userEnteredFormat.numberFormat';
+  if (note) { a.note = note; f += ',note'; }
+  return [
+    { updateCells: { range: gr(tab.sheetId, row - 1, row, 0, 1), rows: [{ values: [a] }], fields: f } },
+    { updateCells: { range: gr(tab.sheetId, row - 1, row, 1, 4), rows: [{ values: [textCell(e.category), { userEnteredValue: { numberValue: Number(e.amount) } }, textCell(e.comment)] }], fields: 'userEnteredValue' } }
+  ];
+}
+/** The same, in the first free row under the last entry. */
+function appendCells(tab, snap, e, note) {
+  var row = snap.last + 1, grow = row > (tab.rowCount || 1000);
+  return { row: row, reqs: (grow ? [{ appendDimension: { sheetId: tab.sheetId, dimension: 'ROWS', length: 50 } }] : []).concat(entryCells(tab, row, e, note)), done: function () { if (grow) tab.rowCount = (tab.rowCount || 0) + 50; } };
+}
+function cutRow(tab, row) { return { deleteRange: { range: gr(tab.sheetId, row - 1, row, 0, 4), shiftDimension: 'ROWS' } }; }
 /**
  * Add an entry under the last one in A:D. The values and the "Added by" note (with the entry's own ref) are written
  * in one request. If the reply gets lost and the app sends the entry again, its ref is already there, so it isn't added twice.
  */
 function addEntry(id, tab, e) {
-  var first = (tab.header >= 0 ? tab.header : 5) + 2, max = Math.max(tab.rowCount || 200, first);
-  return api('GET', SHEETS + '/' + id + '?' + qs({ ranges: a1(tab.name) + '!A' + first + ':D' + max, fields: 'sheets(data(startRow,rowData(values(note,effectiveValue))))' })).then(function (r) {
-    var gd = ((r.sheets || [])[0] || {}).data, rows = gd && gd[0] && gd[0].rowData || [], st = gd && gd[0] && gd[0].startRow || first - 1, last = first - 1, found = 0;
-    rows.forEach(function (rd, i) {
-      var v = rd && rd.values || [];
-      if (v.some(function (c) { return c && c.effectiveValue && c.effectiveValue.stringValue !== ''; })) last = st + i + 1;
-      if (e.id && v[0] && refOf(v[0].note) === e.id) found = st + i + 1;
+  return retry(function () {
+    return readRows(id, tab).then(function (snap) {
+      var there = e.id && snap.rows.filter(function (x) { return x.ref === e.id; })[0];
+      if (there) return { row: there.row, already: true };
+      var p = appendCells(tab, snap, e, e.by ? addedByNote(e.by) + refLine(e.id) : '');
+      return save(id, snap.seq, p.reqs).then(function () { p.done(); return { row: p.row }; });
     });
-    if (found) return { row: found, already: true };
-    var row = last + 1, reqs = [], a = dateCell(e.date), grow = row > (tab.rowCount || 1000);
-    if (grow) reqs.push({ appendDimension: { sheetId: tab.sheetId, dimension: 'ROWS', length: 50 } });
-    if (e.by) a.note = addedByNote(e.by) + refLine(e.id);
-    reqs.push({ updateCells: { range: gr(tab.sheetId, row - 1, row, 0, 1), rows: [{ values: [a] }], fields: 'userEnteredValue,userEnteredFormat.numberFormat,note' } });
-    reqs.push({ updateCells: { range: gr(tab.sheetId, row - 1, row, 1, 4), rows: [{ values: [textCell(e.category), { userEnteredValue: { numberValue: Number(e.amount) } }, textCell(e.comment)] }], fields: 'userEnteredValue' } });
-    return api('POST', SHEETS + '/' + id + ':batchUpdate', { requests: reqs }).then(function () { if (grow) tab.rowCount = (tab.rowCount || 0) + 50; return { row: row }; });
   });
 }
 function deleteEntry(id, tab, e) {
-  return api('GET', SHEETS + '/' + id + '/values/' + encodeURIComponent(a1(tab.name) + '!A' + e.row + ':D' + e.row) + '?valueRenderOption=UNFORMATTED_VALUE').then(function (r) {
-    var v = (r.values || [[]])[0] || [];
-    if (str(v[1]) !== str(e.category) || num(v[2]) !== num(e.amount)) throw new Error('This entry changed in the sheet. Refresh and try again.');
-    return api('POST', SHEETS + '/' + id + ':batchUpdate', { requests: [{ deleteRange: { range: { sheetId: tab.sheetId, startRowIndex: e.row - 1, endRowIndex: e.row, startColumnIndex: 0, endColumnIndex: 4 }, shiftDimension: 'ROWS' } }] });
-  });
+  return retry(function () { return readRows(id, tab).then(function (snap) { return save(id, snap.seq, [cutRow(tab, findRow(snap, e))]); }); });
 }
 /* ---------- trash ----------
    A hidden tab in the same Google Sheet, so everyone the sheet is shared with sees the same trash. */
@@ -384,7 +432,7 @@ var TRASH_HEAD = ['Deleted at', 'Deleted by', 'Deleted by email', 'Month tab', '
 function trashTab(id) {
   return meta(id).then(function (m) {
     var s = m.sheets.filter(function (x) { return x.properties.title === TRASH_TAB; })[0];
-    return s ? s.properties : null;
+    return s ? Object.assign({ seq: seqOf(m) }, s.properties) : null;
   });
 }
 function textCell(v) { return { userEnteredValue: { stringValue: String(v == null ? '' : v) } }; }
@@ -404,15 +452,13 @@ function ensureTrash(id) {
 function trashEntry(id, tab, e, user) {
   var tid = 't' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7), by = e.addedBy || {};
   return ensureTrash(id).then(function (tr) {
-    return api('GET', SHEETS + '/' + id + '/values/' + encodeURIComponent(a1(tab.name) + '!A' + e.row + ':D' + e.row) + '?valueRenderOption=UNFORMATTED_VALUE').then(function (r) {
-      var v = (r.values || [[]])[0] || [];
-      if (str(v[1]) !== str(e.category) || num(v[2]) !== num(e.amount) || str(v[3]) !== str(e.comment)) throw new Error('This entry changed in the sheet. Refresh and try again.');
-      var c = [new Date().toISOString(), user && user.name, user && user.email, tab.name, String(tab.sheetId), e.date, e.category, null, e.comment, by.name, by.email, by.at, tid].map(textCell);
-      c[7] = { userEnteredValue: { numberValue: Number(e.amount) } };
-      return api('POST', SHEETS + '/' + id + ':batchUpdate', { requests: [
-        { appendCells: { sheetId: tr.sheetId, rows: [{ values: c }], fields: 'userEnteredValue' } },
-        { deleteRange: { range: gr(tab.sheetId, e.row - 1, e.row, 0, 4), shiftDimension: 'ROWS' } }
-      ] });
+    return retry(function () {
+      return readRows(id, tab).then(function (snap) {
+        var row = findRow(snap, e);
+        var c = [new Date().toISOString(), user && user.name, user && user.email, tab.name, String(tab.sheetId), e.date, e.category, null, e.comment, by.name, by.email, by.at, tid].map(textCell);
+        c[7] = { userEnteredValue: { numberValue: Number(e.amount) } };
+        return save(id, snap.seq, [{ appendCells: { sheetId: tr.sheetId, rows: [{ values: c }], fields: 'userEnteredValue' } }, cutRow(tab, row)]);
+      });
     });
   }).then(function () { return tid; });
 }
@@ -437,57 +483,54 @@ function listTrash(id, canClean) {
   return readTrash(id).then(function (t) {
     var old = t.items.filter(function (x) { return x.daysLeft <= 0; }), keep = t.items.filter(function (x) { return x.daysLeft > 0; }).sort(function (a, b) { return b.at - a.at; });
     if (!old.length || !canClean) return keep;
-    return api('POST', SHEETS + '/' + id + ':batchUpdate', { requests: dropRows(t.tab.sheetId, old) }).then(function () { return keep; }, function (e) { if (e.auth) throw e; return keep; });
+    // if another phone saved at the same moment, the next clean-up takes them
+    return save(id, t.tab.seq, dropRows(t.tab.sheetId, old)).then(function () { return keep; }, function (e) { if (e.auth) throw e; return keep; });
   });
 }
 /** ids: trash ids to delete for good, or null for everything. */
 function deleteTrash(id, ids) {
-  return readTrash(id).then(function (t) {
-    var go = t.items.filter(function (x) { return !ids || ids.indexOf(x.id) >= 0; });
-    if (!go.length) return;
-    return api('POST', SHEETS + '/' + id + ':batchUpdate', { requests: dropRows(t.tab.sheetId, go) });
+  return retry(function () {
+    return readTrash(id).then(function (t) {
+      var go = t.items.filter(function (x) { return !ids || ids.indexOf(x.id) >= 0; });
+      if (go.length) return save(id, t.tab.seq, dropRows(t.tab.sheetId, go));
+    });
   });
 }
 /** Put a trashed entry back in its month (as category, if given) and take it out of the trash, in one request. */
 function restoreTrash(id, t, trashId, category) {
-  return readTrash(id).then(function (tr) {
-    var x = tr.items.filter(function (i) { return i.id === trashId; })[0];
-    if (!x) throw new Error('This entry is no longer in the trash. Someone may have restored or deleted it.');
-    var tab = t.months.filter(function (m) { return String(m.sheetId) === x.tabId; })[0] || t.months.filter(function (m) { return m.name === x.tab; })[0];
-    if (!tab) throw new Error('The month “' + x.tab + '” is no longer in your sheet, so this entry can’t go back');
-    var first = (tab.header >= 0 ? tab.header : 5) + 2;
-    return api('GET', SHEETS + '/' + id + '/values/' + encodeURIComponent(a1(tab.name) + '!A' + first + ':D') + '?valueRenderOption=UNFORMATTED_VALUE').then(function (r) {
-      var row = first + (r.values || []).length, reqs = [];
-      if (row > (tab.rowCount || 1000)) { reqs.push({ appendDimension: { sheetId: tab.sheetId, dimension: 'ROWS', length: 50 } }); tab.rowCount = (tab.rowCount || 0) + 50; }
-      var d = dateCell(x.date);
-      if (x.addedBy) d.note = addedByNote(x.addedBy, x.addedBy.at);
-      reqs.push({ updateCells: { range: gr(tab.sheetId, row - 1, row, 0, 1), rows: [{ values: [d] }], fields: 'userEnteredValue,userEnteredFormat.numberFormat,note' } });
-      reqs.push({ updateCells: { range: gr(tab.sheetId, row - 1, row, 1, 4), rows: [{ values: [textCell(category || x.category), { userEnteredValue: { numberValue: x.amount } }, textCell(x.comment)] }], fields: 'userEnteredValue' } });
-      reqs.push(dropRows(tr.tab.sheetId, [x])[0]);
-      return api('POST', SHEETS + '/' + id + ':batchUpdate', { requests: reqs });
-    }).then(function () { return tab.name; });
+  return retry(function () {
+    return readTrash(id).then(function (tr) {
+      var x = tr.items.filter(function (i) { return i.id === trashId; })[0];
+      if (!x) throw new Error('This entry is no longer in the trash. Someone may have restored or deleted it.');
+      var tab = t.months.filter(function (m) { return String(m.sheetId) === x.tabId; })[0] || t.months.filter(function (m) { return m.name === x.tab; })[0];
+      if (!tab) throw new Error('The month “' + x.tab + '” is no longer in your sheet, so this entry can’t go back');
+      return readRows(id, tab).then(function (snap) {
+        // the counter from the first read, so a change to the trash in between is noticed too
+        var p = appendCells(tab, snap, { date: x.date, category: category || x.category, amount: x.amount, comment: x.comment }, x.addedBy ? addedByNote(x.addedBy, x.addedBy.at) : '');
+        return save(id, tr.tab.seq, p.reqs.concat(dropRows(tr.tab.sheetId, [x]))).then(function () { p.done(); return tab.name; });
+      });
+    });
   });
 }
 /** Edit an entry in place (same month tab). Checks the row still holds the original entry first. */
 function updateEntry(id, tab, e, next, user) {
-  return api('GET', SHEETS + '/' + id + '/values/' + encodeURIComponent(a1(tab.name) + '!A' + e.row + ':D' + e.row) + '?valueRenderOption=UNFORMATTED_VALUE').then(function (r) {
-    var v = (r.values || [[]])[0] || [];
-    if (str(v[1]) !== str(e.category) || num(v[2]) !== num(e.amount)) throw new Error('This entry changed in the sheet. Refresh and try again.');
-    return api('PUT', SHEETS + '/' + id + '/values/' + encodeURIComponent(a1(tab.name) + '!A' + e.row + ':D' + e.row) + '?valueInputOption=USER_ENTERED',
-      { values: [[next.date, next.category, Number(next.amount), next.comment || '']] });
-  }).then(function () {
-    var d = new Date();
-    var edited = 'Edited by ' + (user && user.name || 'Someone') + ' <' + (user && user.email || '') + '>\n' + isoOf(d) + ' ' + pad2(d.getHours()) + ':' + pad2(d.getMinutes());
-    var note = e.addedBy ? 'Added by ' + (e.addedBy.name || '') + ' <' + (e.addedBy.email || '') + '>\n' + (e.addedBy.at ? e.addedBy.at + '\n' : '') + '(via Hisaab)\n' + edited : edited + '\n(via Hisaab)';
-    note += refLine(e.ref);
-    return api('POST', SHEETS + '/' + id + ':batchUpdate', { requests: [{ updateCells: { range: gr(tab.sheetId, e.row - 1, e.row, 0, 1), rows: [{ values: [{ note: note }] }], fields: 'note' } }] }).catch(function () {});
-  }).then(function () { return { row: e.row }; });
+  var d = new Date();
+  var edited = 'Edited by ' + (user && user.name || 'Someone') + ' <' + (user && user.email || '') + '>\n' + isoOf(d) + ' ' + pad2(d.getHours()) + ':' + pad2(d.getMinutes());
+  var note = e.addedBy ? 'Added by ' + (e.addedBy.name || '') + ' <' + (e.addedBy.email || '') + '>\n' + (e.addedBy.at ? e.addedBy.at + '\n' : '') + '(via Hisaab)\n' + edited : edited + '\n(via Hisaab)';
+  note += refLine(e.ref || (e.local && e.id));
+  return retry(function () {
+    return readRows(id, tab).then(function (snap) { var row = findRow(snap, e); return save(id, snap.seq, entryCells(tab, row, next, note)).then(function () { return { row: row }; }); });
+  });
 }
-/** Move an entry to another month tab: add it there first, then remove the original. */
+/** Move an entry to another month tab. Both sides happen in one request, so it can't be lost or doubled. */
 function moveEntry(id, fromTab, toTab, e, next) {
-  return addEntry(id, toTab, Object.assign({}, next, { by: e.addedBy || next.by })).then(function (res) {
-    return deleteEntry(id, fromTab, e).then(function () { return res; }, function (err) {
-      throw new Error('Added to ' + toTab.name + ' but couldn’t remove the old entry from ' + fromTab.name + ' (' + err.message + '). Delete it there.');
+  return retry(function () {
+    return readRows(id, fromTab).then(function (from) {
+      var row = findRow(from, e);
+      return readRows(id, toTab).then(function (to) {
+        var by = e.addedBy || next.by, p = appendCells(toTab, to, next, by ? addedByNote(by) + refLine(e.ref || (e.local && e.id)) : '');
+        return save(id, from.seq, p.reqs.concat([cutRow(fromTab, row)])).then(function () { p.done(); return { row: p.row }; });
+      });
     });
   });
 }
