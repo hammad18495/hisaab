@@ -186,6 +186,19 @@ function readSettings(id, m) {
     return o;
   });
 }
+/** Categories and country in one read. */
+function sheetSettings(id, t) {
+  return readSettings(id, t.meta).then(function (s) {
+    var country = s && s.country && s.currency ? { country: String(s.country), currency: String(s.currency) } : null;
+    return (s && s.categories && s.categories.length ? Promise.resolve(s.categories) : getCategories(id, t)).then(function (cats) { return { cats: cats, country: country }; });
+  });
+}
+/** Kept under the rows writeSettings() rewrites, so saving categories (also from older app versions) never removes it. */
+function saveCountry(id, t, rec, user) {
+  return ensureSettings(id, t, user).then(function () {
+    return api('PUT', SHEETS + '/' + id + '/values/' + encodeURIComponent(a1(SETTINGS_TAB) + '!A8:B9') + '?valueInputOption=RAW', { values: [['country', rec.country], ['currency', rec.currency]] });
+  });
+}
 function writeSettings(id, m, s) {
   var rows = [['key', 'value'], ['app', 'Hisaab'], ['version', '2'], ['owner_name', s.owner_name || ''], ['owner_email', s.owner_email || ''], ['categories', JSON.stringify(s.categories || [])],
     ['note', 'Used by the Hisaab app. Please do not edit.']];
@@ -834,10 +847,11 @@ function renameCategory(id, t, name, next, user) {
   return getCategories(id, t).then(function (cats) {
     if (!cats.some(function (c) { return c.name === name; })) throw new Error('This category was changed on another phone. Refresh and try again.');
     if (cats.some(function (c) { return c.name !== name && c.name.toLowerCase() === to.toLowerCase(); })) throw new Error('“' + to + '” already exists');
-    var all = t.months.concat(t.summaries);
+    var all = t.months.concat(t.summaries), trash = null;
     var ranges = all.map(function (tb) { return a1(tb.name) + '!A1:F' + Math.max(tb.rowCount || 200, 20); });
     if (!all.length) return saveRenamed(cats);
-    return api('GET', SHEETS + '/' + id + '/values:batchGet?' + ranges.map(function (r) { return 'ranges=' + encodeURIComponent(r); }).join('&')).then(function (res) {
+    // the trash tab may have been made after this phone last read the list of tabs
+    return trashTab(id).then(function (p) { trash = p; return api('GET', SHEETS + '/' + id + '/values:batchGet?' + ranges.map(function (r) { return 'ranges=' + encodeURIComponent(r); }).join('&')); }).then(function (res) {
       var requests = [], clash = '';
       res.valueRanges.forEach(function (vr, i) {
         var tb = all[i], rows = vr.values || [], start = -1, end, r;
@@ -865,8 +879,7 @@ function renameCategory(id, t, name, next, user) {
       // Merging into a name an older month already uses would count both twice. (Not found = finishing an interrupted rename.)
       if (clash && found) throw new Error('“' + to + '” is already used in ' + clash);
       // entries in the trash follow the new name too, so they still fit when restored
-      var bin = t.meta.sheets.filter(function (s) { return s.properties.title === TRASH_TAB; })[0];
-      if (bin && found) requests.push({ findReplace: { find: name, replacement: to, matchCase: true, matchEntireCell: true, range: gr(bin.properties.sheetId, 1, Math.max(2, bin.properties.gridProperties.rowCount), 6, 7) } });
+      if (trash && found) requests.push({ findReplace: { find: name, replacement: to, matchCase: true, matchEntireCell: true, range: gr(trash.sheetId, 1, Math.max(2, trash.gridProperties.rowCount), 6, 7) } });
       return (found ? api('POST', SHEETS + '/' + id + ':batchUpdate', { requests: requests }) : Promise.resolve()).then(function () { return saveRenamed(cats); });
     });
   });
@@ -888,6 +901,6 @@ window.HisaabDB = {
   share: share, listPermissions: listPermissions, removePermission: removePermission,
   tabs: tabs, month: month, allEntries: allEntries, addEntry: addEntry, deleteEntry: deleteEntry, trashEntry: trashEntry, listTrash: listTrash, deleteTrash: deleteTrash, restoreTrash: restoreTrash, updateEntry: updateEntry, moveEntry: moveEntry, setIncome: setIncome, addOtherIncome: addOtherIncome, removeOtherIncome: removeOtherIncome,
   createSpreadsheet: createSpreadsheet, createMonth: createMonth, ensureSettings: ensureSettings,
-  getCategories: getCategories, addCategory: addCategory, categoryUsage: categoryUsage, removeCategory: removeCategory, renameCategory: renameCategory, badCategoryName: badCategoryName, updateCategoryIcon: updateCategoryIcon
+  getCategories: getCategories, sheetSettings: sheetSettings, saveCountry: saveCountry, addCategory: addCategory, categoryUsage: categoryUsage, removeCategory: removeCategory, renameCategory: renameCategory, badCategoryName: badCategoryName, updateCategoryIcon: updateCategoryIcon
 };
 })();

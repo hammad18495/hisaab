@@ -122,7 +122,7 @@ function open(H) {
     '<div class="scroller" data-ins></div>', { up: true, name: 'insights', onClose: function () { dead = true; } });
   var box = el.querySelector('[data-ins]'), dead = false, raw = null, period = null, visit = 0, when = el.querySelector('.ins-when');
   function label(key) { return SHORT[key % 100 - 1] + ' ' + Math.floor(key / 100); }
-  function short(n) { return n >= 1e6 ? (n / 1e6).toFixed(1).replace(/\.0$/, '') + 'M' : n >= 1000 ? Math.round(n / 1000) + 'K' : String(Math.round(n)); }
+  function short(n) { return n >= 1e6 ? (n / 1e6).toFixed(1).replace(/\.0$/, '') + 'M' : n >= 1000 ? Math.round(n / 1000) + 'K' : H.dec && n < 100 ? n.toFixed(1).replace(/\.0$/, '') : String(Math.round(n)); }
   function load() {
     box.innerHTML = '<div class="ins-load"><div class="ins-orb">' + H.ic('spark') + '</div><div class="title-m">Reading every month…</div><div class="body-m muted">Adding up all the expenses in your sheet</div></div>';
     H.fetch().then(function (r) { if (dead) return; raw = r; when.classList.toggle('hidden', !r.tabs.some(function (t) { return t.key; })); show(null); }).catch(function (e) {
@@ -241,19 +241,19 @@ function open(H) {
     var h = '', coins = '', nice = p && (p.m && single ? monthLong(p.m[0]) : title(p)), per = p ? (day ? 'of the day' : p.m && single ? 'of the month' : 'in this period') : 'of all time';
     for (var i = 0; i < 14; i++) coins += '<i style="left:' + (4 + (i * 37) % 92) + '%;animation-delay:' + (i * 0.13).toFixed(2) + 's;--s:' + (12 + (i * 7) % 14) + 'px"></i>';
     var ent = d.count.toLocaleString('en-US') + ' entr' + (d.count === 1 ? 'y' : 'ies'), used = {}; d.entries.forEach(function (e) { if (e.date) used[e.date] = 1; }); used = Object.keys(used).length;
-    h += '<section class="ins-hero"><div class="ins-coins" aria-hidden="true">' + coins + '</div><div class="title-s">' + (p ? esc(nice) + (live ? ', so far' : '') : 'All time, you’ve spent') + '</div><div class="ins-total" data-count="' + d.total + '">' + money(d.total) + '</div>' +
+    h += '<section class="ins-hero"><div class="ins-coins" aria-hidden="true">' + coins + '</div><div class="title-s">' + (p ? esc(nice) + (live ? ', so far' : '') : 'All time, you’ve spent') + '</div><div class="ins-total" style="font-size:min(56px,' + Math.min(12.5, 150 / money(d.total).length).toFixed(2) + 'vw)" data-count="' + d.total + '">' + money(d.total) + '</div>' +
       '<div class="body-l">' + ent + (day ? '' : d.months.length > 1 && !daily ? ' over ' + d.months.length + ' months' : d.dated && p ? ' on ' + used + ' day' + (used === 1 ? '' : 's') : ' over ' + d.months.length + ' month' + (d.months.length === 1 ? '' : 's')) + '</div></section>';
 
     // The summary in words
     var s = !many ? 'All of it went to <b>' + esc(d.top.name) + '</b>.' : '<b>' + esc(d.top.name) + '</b> ' + (p && !live ? 'was' : 'is') + ' your biggest expense ' + per + ', taking ' + pct(d.top.total) + ' of everything.';
-    if (second) { var gap = d.top.total - second.total; s += gap / d.top.total < .1 ? (gap < 1 ? ' <b>' + esc(second.name) + '</b> is level with it.' : ' <b>' + esc(second.name) + '</b> is right on its heels, just ' + money(gap) + ' behind.') : ' <b>' + esc(second.name) + '</b> comes next.'; }
+    if (second) { var gap = d.top.total - second.total; s += gap / d.top.total < .1 ? (gap < (H.dec ? .005 : 1) ? ' <b>' + esc(second.name) + '</b> is level with it.' : ' <b>' + esc(second.name) + '</b> is right on its heels, just ' + money(gap) + ' behind.') : ' <b>' + esc(second.name) + '</b> comes next.'; }
     var was = before(raw, p, H.now(), today);
     if (was) { var df = (d.total - was.total) / was.total * 100; s += Math.abs(df) < 3 ? ' That’s about the same as ' + was.name + '.' : ' That’s <b>' + money(Math.abs(d.total - was.total)) + ' ' + (df < 0 ? 'less' : 'more') + '</b> than ' + was.name + '.'; }
     if (p && single && p.m && d.months[0].left != null) { var left = d.months[0].left; s += left < 0 ? ' You ' + (live ? 'are' : 'ended') + ' <b>' + money(-left) + ' over</b> your income.' : ' You ' + (live ? 'still have' : 'ended with') + ' <b>' + money(left) + '</b> left.'; }
     if (daily) s += ' That works out to <b>' + money(d.total / nDays) + '</b> a day.';
     if (d.done.length > 1 && !daily) s += ' A typical month costs you <b>' + money(d.avg) + '</b>.';
     if (d.trend && !p) { var ch = (d.trend.now - d.trend.before) / d.trend.before * 100; s += Math.abs(ch) < 3 ? ' Your last three full months are holding steady.' : ' Your last three full months ran <b>' + Math.abs(Math.round(ch)) + '% ' + (ch < 0 ? 'lower' : 'higher') + '</b> than the three before.'; }
-    h += '<section class="ins-say rv"><p>' + s.replace(/Rs /g, 'Rs\u00a0') + '</p></section>';
+    h += '<section class="ins-say rv"><p>' + s.split(H.sym + ' ').join(H.sym + '\u00a0') + '</p></section>';
 
     if (d.income > 0) {
       var frac = d.total / d.income;

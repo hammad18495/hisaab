@@ -68,15 +68,16 @@ var STOP = {}; ('a an the i me my mine we our us you your is are was were be bee
 var STRONG = /\b(spen[dt]\w*|expen[sd]\w*|cost(s|ed)?|pa(y|id|ys|ying|yments?)|bought|buy|purchase\w*|entr(y|ies)|records?|transactions?|income|salary|earn\w*|budget|savings?|saved?|in hand|balance|overspen\w*|categor\w*|sheets?|kharch\w*|hisaab)\b/;
 function parse(q, D, H) {
   var s = ' ' + q.toLowerCase().replace(/[’‘`]/g, "'").replace(/what's/g, 'what is').replace(/(\d),(?=\d{2,3})/g, '$1').replace(/(\d)\s*\/-/g, '$1') + ' ', full = s, f = {}, now = H.now(), today = H.today(), notes = [];
-  s = s.replace(/\b(rs|pkr)\.?\s*(?=\d)/g, ' ').replace(/(\d+(?:\.\d+)?)\s*(k|thousand|hazar|lakh|lac|lacs)\b/g, function (_, n, u) { return String(Math.round(n * (/^l/.test(u) ? 1e5 : 1e3))); });
+  var syms = ['rs', 'pkr'].concat(H.cur ? [H.cur.code, H.cur.sym] : []).map(function (x) { return x.toLowerCase().replace(/[^a-z0-9]/g, '\\$&'); }).join('|');
+  s = s.replace(new RegExp('(^|[^a-z])(?:' + syms + ')\\.?\\s*(?=\\d)', 'g'), '$1 ').replace(/[$£€₹¥]\s*(?=\d)/g, ' ').replace(/(\d+(?:\.\d+)?)\s*(k|thousand|hazar|lakh|lac|lacs)\b/g, function (_, n, u) { return String(Math.round(n * (/^l/.test(u) ? 1e5 : 1e3))); });
   function eat(re, fn) { s = s.replace(re, function () { var r = fn.apply(null, arguments); return r === false ? arguments[0] : ' '; }); }
   var isYear = function (n) { return n >= 2000 && n <= 2099; };
   var keys = Object.keys(D.months).map(Number), has = function (k) { return keys.indexOf(k) >= 0 || D.unread.some(function (u) { return window.HisaabDB.monthKey(u) === k; }); };
 
   // amounts
-  eat(/\bbetween\s+(\d+)\s+(?:and|to)\s+(\d+)\b/, function (_, a, b) { if (isYear(+a) && isYear(+b)) return false; f.min = Math.min(a, b); f.max = Math.max(a, b); });
-  eat(/(?:\b(?:above|over|more than|greater than|bigger than|higher than|exceeding|at least|minimum of)|>=?)\s*(\d+)\b(?!\s*(?:times|entries|days|months))/, function (m, a) { f.min = +a; f.minEx = !/at least|minimum|=/.test(m); });
-  eat(/(?:\b(?:below|under|less than|lower than|smaller than|up ?to|at most|maximum of)|<=?)\s*(\d+)\b(?!\s*(?:times|entries|days|months))/, function (m, a) { f.max = +a; f.maxEx = !/up ?to|at most|maximum|=/.test(m); });
+  eat(/\bbetween\s+(\d+(?:\.\d+)?)\s+(?:and|to)\s+(\d+(?:\.\d+)?)\b/, function (_, a, b) { if (isYear(+a) && isYear(+b)) return false; f.min = Math.min(a, b); f.max = Math.max(a, b); });
+  eat(/(?:\b(?:above|over|more than|greater than|bigger than|higher than|exceeding|at least|minimum of)|>=?)\s*(\d+(?:\.\d+)?)\b(?!\s*(?:times|entries|days|months))/, function (m, a) { f.min = +a; f.minEx = !/at least|minimum|=/.test(m); });
+  eat(/(?:\b(?:below|under|less than|lower than|smaller than|up ?to|at most|maximum of)|<=?)\s*(\d+(?:\.\d+)?)\b(?!\s*(?:times|entries|days|months))/, function (m, a) { f.max = +a; f.maxEx = !/up ?to|at most|maximum|=/.test(m); });
   // counts
   eat(/\b(?:top|first|last|latest|recent|biggest|highest|largest|lowest|smallest)\s+(\d{1,3})\b(?!\s*(?:days?|weeks?|months?|years?))/, function (m, n) { f.limit = Math.max(1, +n); });
   eat(/\b(\d{1,2})\s+(?=(?:biggest|highest|largest|lowest|smallest|latest|most recent|recent)\b)/, function (_, n) { f.limit = Math.max(1, +n); });

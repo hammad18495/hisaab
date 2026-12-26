@@ -3,7 +3,8 @@
 'use strict';
 var DB = window.HisaabDB;
 var ICONS = window.HISAAB_ICONS.ui, CAT_ICONS = window.HISAAB_ICONS.cats;
-var APP_VERSION = '2.3';
+var APP_VERSION = '2.4';
+var CO = window.HisaabCountries;
 var MONTHS = DB.MONTHS;
 
 /* ================= small utils ================= */
@@ -15,7 +16,37 @@ function store(k, v) {
   } catch (e) { return null; }
 }
 function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
-function money(n) { n = Number(n) || 0; var neg = n < 0; var s = Math.round(Math.abs(n)).toString().replace(/\B(?=(\d{3})+(?!\d))/g, ','); return (neg ? '−' : '') + 'Rs ' + s; }
+/* ---- currency: follows the country saved in the open sheet, so everyone sharing it sees the same ---- */
+var CUR = { code: 'PKR', name: 'Pakistani Rupee', sym: 'Rs', dec: 0 };
+function numText(n) { var p = Math.abs(n).toFixed(CUR.dec).split('.'); return p[0].replace(/\B(?=(\d{3})+(?!\d))/g, ',') + (p[1] ? '.' + p[1] : ''); }
+function money(n) { n = Number(n) || 0; var t = numText(n); return (n < 0 && /[1-9]/.test(t) ? '−' : '') + CUR.sym + (/[A-Za-zčł]$/.test(CUR.sym) ? ' ' : '') + t; }
+/** Long amounts in large type get smaller so they always fit. */
+function bigMoney(n, fits) { var t = money(n); fits = fits || 13; return t.length > fits ? '<span style="font-size:' + (fits / t.length).toFixed(3) + 'em">' + t + '</span>' : t; }
+/** A number as it appears in an amount box. */
+function amtText(n) { n = Number(n) || 0; var t = CUR.dec && Math.abs(n - Math.round(n)) > 1e-9 ? numText(n) : Math.round(Math.abs(n)).toLocaleString('en-US'); return (n < 0 ? '-' : '') + t; }
+function parseAmt(v) { var n = Number(String(v).replace(/,/g, '')); return isNaN(n) ? 0 : n; }
+/** Formats an amount box while typing. Decimals are allowed where the currency uses them; otherwise typing stops at the point. */
+function amountBox(inp, onChange) {
+  inp.inputMode = CUR.dec ? 'decimal' : 'numeric';
+  inp.addEventListener('input', function (e) {
+    var v = inp.value.replace(/[٠-٩]/g, function (c) { return c.charCodeAt(0) - 1632; }).replace(/[۰-۹]/g, function (c) { return c.charCodeAt(0) - 1776; }).replace(/٫/g, '.');
+    if (e.data === ',' || e.data === '٫') { var at = inp.selectionStart || v.length; v = v.slice(0, at - 1) + '.' + v.slice(at); } // keyboards that offer a comma as the decimal key
+    var neg = inp.id === 'iVal' && /^\s*-/.test(v) ? '-' : '', p = v.replace(/[^0-9.]/g, '').split('.'), whole = p[0].replace(/^0+(?=\d)/, ''), dot = p.length > 1;
+    var next = neg + (whole ? whole.replace(/\B(?=(\d{3})+(?!\d))/g, ',') : dot ? '0' : '') + (dot ? '.' + p.slice(1).join('').slice(0, CUR.dec) : '');
+    if (inp.value !== next) inp.value = next;
+    inp.parentNode.classList.toggle('filled', !!next || inp.id === 'fAmt');
+    if (onChange) onChange(next);
+    var note = inp.parentNode.querySelector('.support'); if (note && dot && !CUR.dec) note.textContent = CUR.name + ' amounts are whole numbers';
+  });
+  inp.addEventListener('blur', function () { if (/\.$/.test(inp.value)) inp.value = inp.value.slice(0, -1); });
+}
+function countryRec(r) { return r ? { country: r[0], currency: r[2] } : null; }
+function useCurrency() {
+  var rec = S.activeId ? S.country || (isOwner() && store('country')) : store('country') || countryRec(CO.guess()), c = rec && CO.currencies[rec.currency] ? rec.currency : 'PKR', d = CO.currencies[c];
+  CUR = { code: c, name: d[0], sym: d[1], dec: d[2], rec: rec || null };
+  var x = document.createElement('canvas').getContext('2d'), st = document.documentElement.style; x.font = '16px Roboto, system-ui, sans-serif'; var w = x.measureText(CUR.sym).width;
+  st.setProperty('--pre', Math.max(28, Math.ceil(w) + 10) + 'px'); st.setProperty('--preb', Math.max(36, Math.ceil(w * 1.25) + 12) + 'px');
+}
 function pad2(n) { return ('0' + n).slice(-2); }
 function iso(d) { return d.getFullYear() + '-' + pad2(d.getMonth() + 1) + '-' + pad2(d.getDate()); }
 function today() { return iso(new Date()); }
@@ -80,11 +111,55 @@ function saveCache() {
   var names = Object.keys(S.months).sort(function (a, b) { return (S.months[b].viewedAt || 0) - (S.months[a].viewedAt || 0); });
   var keep = {}; names.forEach(function (n, i) { if (i < 5 || (S.t && n === S.t.current)) keep[n] = S.months[n]; });
   S.months = keep;
-  store(cacheKey(), { t: S.t ? { months: S.t.months, summaries: S.t.summaries, current: S.t.current, meta: S.t.meta } : null, months: keep, cats: S.cats });
+  store(cacheKey(), { t: S.t ? { months: S.t.months, summaries: S.t.summaries, current: S.t.current, meta: S.t.meta } : null, months: keep, cats: S.cats, country: S.country });
 }
 function loadCache() {
   var c = S.activeId ? store(cacheKey()) : null;
-  S.t = c && c.t; S.months = (c && c.months) || {}; S.cats = (c && c.cats) || [];
+  S.t = c && c.t; S.months = (c && c.months) || {}; S.cats = (c && c.cats) || []; S.country = (c && c.country) || null;
+  useCurrency();
+}
+/** The owner's country is kept in the sheet. If the sheet has none yet: save the one already chosen, or ask once. */
+function settleCountry() {
+  if (S.country || !isOwner() || !S.t) return;
+  var rec = store('country');
+  if (!rec) { askCountry(); return; }
+  var id = S.activeId;
+  guard(DB.saveCountry(id, S.t, rec, S.user)).then(function () { if (id === S.activeId) { S.country = rec; saveCache(); } store('country', null); }).catch(function () {});
+}
+var askedCountry = false;
+function askCountry() { if (askedCountry || pageStack.length || $('overlay').children.length || !navigator.onLine) return; askedCountry = true; openCountry(true); }
+function openCountry(firstTime) {
+  var now = S.activeId && !S.country && !store('country') ? null : CUR.rec, sug = CO.guess(), pick = firstTime ? sug : now && CO.find(now.country, now.currency), has = !!(S.t && S.t.months.length);
+  var el = pushPage('<header class="appbar"><button class="iconbtn rp on-surface" data-back aria-label="Close"><svg class="i" data-i="close"></svg></button><div class="title title-l" style="padding-left:4px">' + (firstTime ? 'Choose your country' : 'Country and currency') + '</div></header>' +
+    '<div class="body-m muted" style="padding:0 20px 4px">' + (firstTime ? 'Hisaab will show your amounts in your country’s currency.' : 'Everyone who shares your sheet sees this currency.') + '</div>' +
+    '<div class="searchinline" style="margin:8px 16px 12px">' + ic('search') + '<input type="search" id="ctyQ" placeholder="Search country or currency" autocomplete="off" autocapitalize="words" aria-label="Search country or currency"><button class="iconbtn rp hidden" id="ctyClr" aria-label="Clear" style="width:40px;height:40px">' + ic('close') + '</button></div>' +
+    '<div class="scroller"><div id="ctyRows" role="radiogroup" aria-label="Country"></div></div><div class="page-foot"><div class="body-m muted" id="ctyNote" aria-live="polite"></div><button class="btn filled block rp" id="ctyGo"></button></div>', { up: true, name: 'country' });
+  var q = el.querySelector('#ctyQ'), box = el.querySelector('#ctyRows'), go = el.querySelector('#ctyGo');
+  function row(r) { var c = CO.currencies[r[2]], on = pick === r; return '<button class="ctyrow rp' + (on ? ' on' : '') + '" role="radio" aria-checked="' + on + '" data-i="' + CO.list.indexOf(r) + '"><span class="flag" aria-hidden="true">' + CO.flag(r[0]) + '</span><span class="txt"><span class="body-l">' + esc(r[1]) + '</span><span class="body-s muted">' + esc(c[0]) + '</span></span><span class="label-l muted">' + r[2] + '</span><span class="radio"></span></button>'; }
+  function foot() {
+    var c = pick && CO.currencies[pick[2]], keep = CUR, eg = '';
+    if (c) { CUR = { sym: c[1], dec: c[2] }; eg = money(c[2] ? 1250.5 : 1250); CUR = keep; }
+    go.disabled = !pick; go.textContent = pick ? 'Use ' + c[0] : 'Choose a country';
+    el.querySelector('#ctyNote').textContent = pick ? 'Amounts will look like ' + eg + (has && !firstTime ? '. Existing numbers stay the same and aren’t converted.' : '') : '';
+  }
+  function draw() {
+    var t = q.value.trim(), hits = CO.search(t), html = '';
+    el.querySelector('#ctyClr').classList.toggle('hidden', !t);
+    if (t) html = hits.length ? hits.map(row).join('') : '<div class="empty">' + ic('search') + '<div class="title-m" style="color:var(--on-surface)">No country found</div><div class="body-m" style="margin-top:6px">Check the spelling, or search by currency, like USD.</div></div>';
+    else { var first = pick || sug; html = (first ? '<div class="ctyh title-s">' + (pick && pick !== sug ? 'Selected' : 'Suggested') + '</div>' + row(first) : '') + '<div class="ctyh title-s">All countries</div>' + hits.filter(function (r) { return r !== first; }).map(row).join(''); }
+    box.innerHTML = html; box.parentNode.scrollTop = 0;
+    Array.prototype.forEach.call(box.querySelectorAll('[data-i]'), function (b) { b.onclick = function () { haptic(); pick = CO.list[+b.getAttribute('data-i')]; q.blur(); Array.prototype.forEach.call(box.querySelectorAll('[data-i]'), function (x) { x.classList.toggle('on', x === b); x.setAttribute('aria-checked', x === b); }); foot(); }; });
+  }
+  q.oninput = draw; el.querySelector('#ctyClr').onclick = function () { q.value = ''; draw(); q.focus(); };
+  draw(); foot();
+  go.onclick = function () {
+    var rec = countryRec(pick), id = S.activeId, name = CO.currencies[pick[2]][0]; if (!id) store('country', rec);
+    function done() { useCurrency(); haptic(); if (findPage('country')) popPage(); renderHome(); refreshOpenPages(); snack('Currency set to ' + name); }
+    if (!id || !isOwner()) { done(); return; }
+    go.disabled = true; go.textContent = 'Saving…';
+    guard(DB.saveCountry(id, S.t || { meta: { sheets: [] }, months: [], summaries: [] }, rec, S.user)).then(function () { if (id === S.activeId) { S.country = rec; saveCache(); } store('country', null); done(); })
+      .catch(function (e) { foot(); if (!e.auth) snack('Couldn’t save: ' + e.message); });
+  };
 }
 function currentName() { return S.t && S.t.current; }
 function tabInfo(name) { if (!S.t) return null; return S.t.months.concat(S.t.summaries).filter(function (m) { return m.name === name; })[0] || null; }
@@ -244,7 +319,7 @@ function boot() {
 
 function showIntro() {
   var slides = [
-    { img: null, title: 'Welcome to Hisaab', text: 'Your household expenses, kept simple. Every rupee you record goes straight into your own Google Sheet.' },
+    { img: null, title: 'Welcome to Hisaab', text: 'Your household expenses, kept simple. Everything you record goes straight into your own Google Sheet.' },
     { img: 'img/intro-home.jpg', title: 'Your month at a glance', text: 'See what’s in hand, what you’ve spent and your latest entries the moment you open the app.' },
     { img: 'img/intro-add.jpg', title: 'Add an expense in seconds', text: 'Pick a category, type the amount, add a note. Works offline too and syncs when you’re back online.' },
     { img: 'img/intro-month.jpg', title: 'Every month, every category', text: 'Browse any month’s daily expenses and category review, start a new month with one tap.' },
@@ -298,7 +373,7 @@ function startApp(offline) {
     });
   }).then(function () {
     renderHome();
-    if (S.activeId) loadActive(); else { loadSuggestions(); }
+    if (S.activeId) loadActive(); else { useCurrency(); renderHome(); loadSuggestions(); if (!store('country')) askCountry(); }
     checkRequests();
     refreshOwnerInfo();
   }).catch(function (e) { if (!e.auth) { S.error = e.message; renderHome(); } });
@@ -338,6 +413,8 @@ function acceptMonth(d) {
     if (r.sheetId !== S.activeId || r.tab !== d.tab) return true;
     return Date.now() - r.sentAt < 180000 && !(d.entries || []).some(function (e) { return e.category === r.category && Number(e.amount) === Number(r.amount) && e.date === r.date; });
   });
+  // the month list shows the same figures as the month itself
+  var info = tabInfo(d.tab); if (info && !d.isSummary) d.summary.forEach(function (x) { if (/income/i.test(x.label)) info.income = x.value; else if (/expense/i.test(x.label)) info.expenses = x.value; else if (/hand|balance/i.test(x.label)) info.inHand = x.value; });
   d.viewedAt = Date.now();
   S.months[d.tab] = d;
 }
@@ -352,12 +429,12 @@ function loadActive() {
     var cur = tabInfo(t.current);
     return Promise.all([
       cur ? guard(DB.month(id, cur)).then(acceptMonth) : null,
-      guard(DB.getCategories(id, t)).then(function (c) { S.cats = c; fillCatList(); })
+      guard(DB.sheetSettings(id, t)).then(function (c) { if (seq !== loadSeq || id !== S.activeId) return; S.cats = c.cats; S.country = c.country; useCurrency(); fillCatList(); })
     ]);
   }).then(function () {
     if (seq !== loadSeq) return;
     S.loading = false; saveCache(); renderHome(); refreshOpenPages();
-    flushQueue(); cleanTrash();
+    flushQueue(); cleanTrash(); settleCountry();
   }).catch(function (e) {
     if (seq !== loadSeq) return;
     S.loading = false; if (!e.auth) S.error = e.message; renderHome();
@@ -473,7 +550,7 @@ $('homeInsights').onclick = function () {
   haptic();
   var id = S.activeId;
   window.HisaabInsights.open({
-    pushPage: pushPage, esc: esc, money: money, ic: ic, cic: cic, catIcon: catIcon, haptic: haptic, now: nowKey, today: today, dialog: dialog, closeOverlay: closeOverlay,
+    pushPage: pushPage, esc: esc, money: money, ic: ic, cic: cic, catIcon: catIcon, haptic: haptic, now: nowKey, today: today, sym: CUR.sym, dec: CUR.dec, dialog: dialog, closeOverlay: closeOverlay,
     cats: function () { return categoryNames(currentName()); },
     fetch: function () { return guard(DB.tabs(id)).then(function (t) { return guard(DB.allEntries(id, t)); }); }
   });
@@ -483,7 +560,7 @@ $('askFab').onclick = function () {
   haptic();
   var id = S.activeId;
   window.HisaabAsk.open({
-    root: $('home'), fab: $('askFab'), esc: esc, money: money, ic: ic, haptic: haptic, now: nowKey, today: today,
+    root: $('home'), fab: $('askFab'), esc: esc, money: money, ic: ic, haptic: haptic, now: nowKey, today: today, cur: CUR,
     cats: function () { return categoryNames(currentName()); },
     pending: function () { return queue.filter(function (q) { return q.sheetId === id; }).map(function (q) { return { tab: q.tab, category: q.category, amount: Number(q.amount), comment: q.comment || '', date: q.date }; }); },
     fetch: function () { return guard(DB.tabs(id)).then(function (t) { return guard(DB.allEntries(id, t)); }); }
@@ -523,16 +600,16 @@ function renderHome() {
     html += '<button class="mcard rp' + (neg ? ' neg' : '') + '" id="curCard">' +
       '<div class="top"><span class="chipish label-l">' + ic('cal') + esc(cur) + '</span><span class="label-m" style="opacity:.8">This month</span></div>' +
       '<div class="label-l" style="margin-top:16px;opacity:.85">' + esc(f.inHandLabel) + '</div>' +
-      '<div class="display-s num">' + money(f.inHand != null ? f.inHand : f.expenses) + '</div>' +
+      '<div class="display-s num">' + bigMoney(f.inHand != null ? f.inHand : f.expenses) + '</div>' +
       (f.totalIncome ? '<div class="progress" style="background:rgba(127,127,127,.25);margin-top:12px"><i style="width:' + (ratio * 100).toFixed(1) + '%;background:' + (neg ? 'var(--error)' : 'var(--on-primary-container)') + '"></i></div>' : '') +
-      '<div class="split"><div><div class="label-m">' + (f.other ? 'Total income' : esc(f.incomeLabel)) + '</div><div class="title-m num">' + (f.income != null || f.other ? money(f.totalIncome) : '—') + '</div></div>' +
-      '<div><div class="label-m">Spent</div><div class="title-m num">' + money(f.expenses) + '</div></div></div></button>';
+      '<div class="split"><div><div class="label-m">' + (f.other ? 'Total income' : esc(f.incomeLabel)) + '</div><div class="title-m num">' + (f.income != null || f.other ? bigMoney(f.totalIncome, 15) : '—') + '</div></div>' +
+      '<div><div class="label-m">Spent</div><div class="title-m num">' + bigMoney(f.expenses, 15) + '</div></div></div></button>';
   } else if (hasMonth) {
     html += '<div style="padding:0 16px"><div class="skeleton" style="height:200px;border-radius:28px"></div></div>';
   } else {
     html += '<div class="mcard"><div class="top"><span class="chipish label-l">' + ic('cal') + esc(keyName(nowKey())) + '</span></div>' +
       '<div class="title-m" style="margin-top:16px">No month sheet yet</div><div class="body-m" style="opacity:.85;margin-top:4px">' + (a && a.role !== 'owner' ? 'The owner hasn’t created a month yet.' : 'Create this month’s sheet to start recording expenses.') + '</div>' +
-      '<div class="display-s num" style="margin-top:12px">Rs 0</div></div>';
+      '<div class="display-s num" style="margin-top:12px">' + money(0) + '</div></div>';
   }
   var next = suggestNewMonth();
   if (hasMonth && canEdit() && next.key > ((tabInfo(cur) || {}).key || 0) && next.key <= nowKey()) {
@@ -613,7 +690,7 @@ function whoLabel(ab) {
 function entryRow(e, id) {
   var who = whoLabel(e.addedBy);
   return '<button class="li rp" style="width:100%;text-align:left" data-e="' + id + '"><div class="avatar">' + cic(catIcon(e.category)) + '</div>' +
-    '<div class="txt"><div class="body-l">' + esc(e.category) + '</div><div class="body-m muted">' + (e.comment ? esc(e.comment) : '<span style="opacity:.6">No comment</span>') + (id.charAt(0) === 'r' ? ' · ' + esc(niceDate(e.date)) : '') + '</div>' +
+    '<div class="txt"><div class="body-l">' + esc(e.category) + '</div><div class="body-m muted">' + (e.comment ? esc(e.comment) : '<span style="font-style:italic">No comment</span>') + (id.charAt(0) === 'r' ? ' · ' + esc(niceDate(e.date)) : '') + '</div>' +
     (who ? '<div class="byline">' + ic('account') + 'by ' + esc(who) + '</div>' : '') + '</div>' +
     '<div class="trail title-m num">' + money(e.amount) + (e.pending ? '<span class="pendingdot">' + ic('sync') + '</span>' : '') + '</div></button>';
 }
@@ -631,6 +708,7 @@ function openDrawer() {
     (S.sheets.length ? '<div class="sect title-s">Expense sheets</div>' + sheetsHtml + '<hr>' : '') +
     '<button class="ditem rp" id="dTheme">' + ic(isDark() ? 'moon' : 'sun') + '<span class="lbl">Dark theme</span><span class="switch' + (isDark() ? ' on' : '') + '"></span></button>' +
     '<button class="ditem rp" id="dColor">' + ic('palette') + '<span class="lbl">App color<span class="sub">' + esc(colorName()) + '</span></span><span class="swatch" style="background:var(--primary)"></span></button>' +
+    (!a || isOwner() ? '<button class="ditem rp" id="dCountry">' + ic('globe') + '<span class="lbl">Country and currency<span class="sub">' + esc((CUR.rec && (CO.find(CUR.rec.country) || [])[1] ? CO.find(CUR.rec.country)[1] + ' · ' : '') + CUR.name) + '</span></span></button>' : '') +
     (a ? '<button class="ditem rp" id="dTrash">' + ic('del') + '<span class="lbl">Trash<span class="sub">Deleted entries from the last 30 days</span></span></button>' : '') +
     '<button class="ditem rp" id="dShare"' + (a && isOwner() ? '' : ' disabled style="opacity:.45"') + '>' + ic('share') + '<span class="lbl">Share your expenses<span class="sub">' + (a && isOwner() ? 'With a friend or relative' : a ? 'Only the owner can share' : 'Create your first month first') + '</span></span></button>' +
     '<button class="ditem rp" id="dRequests">' + ic('inbox') + '<span class="lbl">Sharing requests</span>' + (n ? '<span class="count">' + n + '</span>' : '') + '</button>' +
@@ -648,6 +726,7 @@ function openDrawer() {
   });
   $('dTheme').onclick = function () { store('theme', isDark() ? 'light' : 'dark'); applyTheme(); haptic(); openDrawer(); };
   $('dColor').onclick = function () { closeOverlay(); openTheme(); };
+  if ($('dCountry')) $('dCountry').onclick = function () { closeOverlay(); openCountry(); };
   if ($('dTrash')) $('dTrash').onclick = function () { closeOverlay(); openTrash(); };
   $('dShare').onclick = function () { if (!(a && isOwner())) return; closeOverlay(); openShare(); };
   $('dRequests').onclick = function () { closeOverlay(); openRequests(); };
@@ -659,7 +738,7 @@ function openDrawer() {
     dialog('Sign out?', 'Expenses already synced stay in your Google Sheet.' + (queue.length ? '<br><br><b>' + queue.length + ' unsynced entr' + (queue.length > 1 ? 'ies' : 'y') + ' on this phone will be lost.</b>' : ''),
       [{ label: 'Cancel' }, { label: 'Sign out', danger: true, run: function () {
         DB.logout();
-        ['sheets', 'active', 'queue', 'seenRequests', 'silentAt'].forEach(function (k) { store(k, null); });
+        ['sheets', 'active', 'queue', 'seenRequests', 'silentAt', 'country'].forEach(function (k) { store(k, null); });
         S.sheets.forEach(function (s) { store('cache.' + s.id, null); });
         location.reload();
       } }]);
@@ -788,7 +867,7 @@ function renderPicker(el) {
   var row = function (m) {
     var cur = m.name === S.t.current, short = m.key ? MONTHS[m.key % 100 - 1].slice(0, 3) : '•';
     var sub = m.expenses != null ? 'Spent ' + money(m.expenses) : 'Open to see details';
-    var tag = m.inHand != null ? '<span class="tag ' + (m.inHand < 0 ? 'neg' : 'pos') + '">' + (m.inHand < 0 ? '−' : '+') + money(Math.abs(m.inHand)).replace('Rs ', '') + '</span>' : '';
+    var tag = m.inHand != null ? '<span class="tag ' + (m.inHand < 0 ? 'neg' : 'pos') + '">' + (m.inHand < 0 ? '−' : '+') + numText(m.inHand) + '</span>' : '';
     return '<button class="mrow rp' + (cur ? ' cur' : '') + '" data-m="' + esc(m.name) + '"><div class="mav">' + esc(short) + '</div><div class="txt"><div class="body-l">' + esc(m.name) + (cur ? '<span class="tag cur">Current</span>' : '') + '</div><div class="body-m muted num">' + sub + tag + '</div></div>' + ic('chevron', 'chev') + '</button>';
   };
   var html = '';
@@ -846,11 +925,11 @@ function renderMonth(el) {
   if (st.view === 'daily') return renderDaily(el, d);
   var f = figures(st.name), neg = f.inHand != null && f.inHand < 0, html = '', ratio = f.totalIncome ? Math.min(f.expenses / f.totalIncome, 1) : 0;
   html += '<div class="hero' + (neg ? ' neg' : '') + '" style="margin-top:16px"><div class="row"><div class="label-l">' + esc(f.inHandLabel) + '</div>' + (st.name === currentName() ? '<span class="label-m" style="opacity:.8">Current month</span>' : '') + '</div>' +
-    '<div class="amt display-s num">' + money(f.inHand != null ? f.inHand : f.expenses) + '</div>' +
+    '<div class="amt display-s num">' + bigMoney(f.inHand != null ? f.inHand : f.expenses) + '</div>' +
     (f.totalIncome ? '<div class="progress" style="background:rgba(127,127,127,.25);margin:0 0 12px"><i style="width:' + (ratio * 100).toFixed(1) + '%;background:' + (neg ? 'var(--error)' : 'var(--on-primary-container)') + '"></i></div>' : '') +
     (f.totalIncome ? '<span class="assist label-l">' + ic(neg ? 'trendDown' : 'trendUp') + (neg ? 'Over by ' + money(-f.inHand) : Math.round(ratio * 100) + '% of income spent') + '</span>' : '') + '</div>';
-  html += '<div class="tiles">' + (f.income != null ? '<button class="tile rp" data-act="income"' + (canEdit() ? '' : ' disabled') + '><div class="label-m">' + esc(f.incomeLabel) + (canEdit() ? ' ' + ic('edit') : '') + '</div><div class="title-l num">' + money(f.income) + '</div></button>' : '') +
-    '<button class="tile rp" data-act="spent"><div class="label-m">Spent · ' + entriesFor(st.name).length + ' entries</div><div class="title-l num">' + money(f.expenses) + '</div></button></div>';
+  html += '<div class="tiles">' + (f.income != null ? '<button class="tile rp" data-act="income"' + (canEdit() ? '' : ' disabled') + '><div class="label-m">' + esc(f.incomeLabel) + (canEdit() ? ' ' + ic('edit') : '') + '</div><div class="title-l num">' + bigMoney(f.income, 11) + '</div></button>' : '') +
+    '<button class="tile rp" data-act="spent"><div class="label-m">Spent · ' + entriesFor(st.name).length + ' entries</div><div class="title-l num">' + bigMoney(f.expenses, 11) + '</div></button></div>';
   var pend = pendingFor(st.name);
   var cats = (d.categories || []).map(function (c) { return { label: c.label, value: c.value + sum(pend.filter(function (q) { return q.category === c.label; })) }; });
   if (cats.length) {
@@ -961,7 +1040,7 @@ function renderSummary(el, y) {
   var cats = (y.categories || []).slice().sort(function (a, b) { return b.value - a.value; });
   var total = tot['total'] != null ? tot['total'] : cats.reduce(function (a, c) { return a + c.value; }, 0), inc = tot['total ot income'], diff = tot['difference'];
   var max = Math.max.apply(null, cats.map(function (c) { return c.value; }).concat([1]));
-  var html = '<div class="hero' + (diff < 0 ? ' neg' : '') + '" style="margin-top:16px"><div class="label-l">Total spent</div><div class="amt display-s num">' + money(total) + '</div>' +
+  var html = '<div class="hero' + (diff < 0 ? ' neg' : '') + '" style="margin-top:16px"><div class="label-l">Total spent</div><div class="amt display-s num">' + bigMoney(total) + '</div>' +
     (diff != null ? '<span class="assist label-l">' + ic(diff < 0 ? 'trendDown' : 'trendUp') + (diff < 0 ? 'Over income by ' + money(-diff) : 'Saved ' + money(diff)) + '</span>' : '') + '</div>';
   if (inc != null) html += '<div class="tiles"><div class="tile"><div class="label-m">Total income</div><div class="title-l num">' + money(inc) + '</div></div><div class="tile"><div class="label-m">Difference</div><div class="title-l num" style="' + (diff < 0 ? 'color:var(--error)' : '') + '">' + money(diff) + '</div></div></div>';
   html += '<div class="section-h"><div class="title-s">By category · highest first</div></div><div class="card" style="margin:0 16px">' + cats.map(function (c, i) {
@@ -983,23 +1062,23 @@ function dialog(title, bodyHtml, acts, opts) {
 }
 function openIncome(name, f) {
   dialog('Edit ' + f.incomeLabel, '<div class="body-m" style="margin-bottom:20px">Updates the income for “' + esc(name) + '”.</div>' +
-    '<div class="field prefix filled" style="margin:0"><span class="pre">Rs</span><input id="iVal" inputmode="numeric" value="' + Math.round(f.income || 0) + '"><label>Amount</label><div class="support" id="iErr"></div></div>',
+    '<div class="field prefix filled" style="margin:0"><span class="pre">' + esc(CUR.sym) + '</span><input id="iVal" inputmode="numeric" value="' + amtText(f.income || 0) + '"><label>Amount</label><div class="support" id="iErr"></div></div>',
     [{ label: 'Cancel' }, { label: 'Save', keep: true, run: function () {
-      var v = Number($('iVal').value.replace(/[^0-9.\-]/g, ''));
-      if (!$('iVal').value.trim() || isNaN(v)) { $('iErr').textContent = 'Enter a number'; return; }
+      var v = parseAmt($('iVal').value);
+      if (!/\d/.test($('iVal').value)) { $('iErr').textContent = 'Enter a number'; return; }
       closeOverlay();
       guard(DB.setIncome(S.activeId, tabInfo(name), v)).then(function () { snack('Income updated'); loadMonth(name); loadActive(); }).catch(function (e) { if (!e.auth) snack(e.message); });
     } }]);
-  setTimeout(function () { var i = $('iVal'); i.focus(); i.select(); }, 60);
+  setTimeout(function () { var i = $('iVal'); amountBox(i); i.focus(); i.select(); }, 60);
 }
 
 function openOtherIncome(name) {
   if (!canEdit() || !S.activeId) return;
   dialog('Add other income', '<div class="body-m" style="margin-bottom:20px">Adds to what you have in hand for “' + esc(name) + '”. It doesn’t repeat next month.</div>' +
-    '<div class="field prefix" style="margin:0 0 16px"><span class="pre">Rs</span><input id="oAmt" inputmode="numeric" autocomplete="off"><label>Amount</label><div class="support" id="oAmtErr"></div></div>' +
+    '<div class="field prefix" style="margin:0 0 16px"><span class="pre">' + esc(CUR.sym) + '</span><input id="oAmt" inputmode="numeric" autocomplete="off"><label>Amount</label><div class="support" id="oAmtErr"></div></div>' +
     '<div class="field" style="margin:0"><input id="oSrc" autocomplete="off" maxlength="40"><label>Source</label><div class="support" id="oSrcErr">e.g. Freelance, Bonus, Rent received</div></div>',
     [{ label: 'Cancel' }, { label: 'Add', keep: true, run: function () {
-      var v = Number($('oAmt').value.replace(/[^0-9]/g, '')), src = $('oSrc').value.replace(/^[=\s]+/, '').trim();
+      var v = parseAmt($('oAmt').value), src = $('oSrc').value.replace(/^[=\s]+/, '').trim();
       $('oAmtErr').textContent = v ? '' : 'Enter an amount'; $('oAmt').parentNode.classList.toggle('err', !v);
       $('oSrcErr').textContent = src ? '' : 'Enter where it came from'; $('oSrc').parentNode.classList.toggle('err', !src);
       if (!v || !src) { $(v ? 'oSrc' : 'oAmt').focus(); return; }
@@ -1007,6 +1086,7 @@ function openOtherIncome(name) {
       saveOtherIncome(name, DB.addOtherIncome(S.activeId, tabInfo(name), src, v), money(v) + ' added from ' + src);
     } }]);
   ['oAmt', 'oSrc'].forEach(function (k) { var i = $(k); i.oninput = function () { i.parentNode.classList.toggle('filled', !!i.value); i.parentNode.classList.remove('err'); $(k + 'Err').textContent = k === 'oSrc' ? 'e.g. Freelance, Bonus, Rent received' : ''; }; });
+  amountBox($('oAmt'));
   setTimeout(function () { $('oAmt') && $('oAmt').focus(); }, 60);
 }
 function confirmRemoveIncome(name, it) {
@@ -1038,7 +1118,7 @@ function openAdd(opts) {
     '<div class="title title-l" style="padding-left:4px">' + (ed ? 'Edit entry' : 'Add entry') + '</div><button class="textbtn rp label-l" id="aSaveTop">Save</button></header>' +
     '<div class="scroller">' +
       '<button class="selectfield" id="fTab" style="margin-top:12px"><span class="flabel">Month sheet</span>' + ic('cal') + '<span class="val" id="fTabName">' + esc(target) + '</span>' + ic('down') + '</button>' +
-      '<div class="field big prefix filled" id="fAmtWrap"><span class="pre">Rs</span><input id="fAmt" class="num" inputmode="numeric" pattern="[0-9]*" autocomplete="off" placeholder="0"><label>Amount</label><div class="support" id="fAmtErr"></div></div>' +
+      '<div class="field big prefix filled" id="fAmtWrap"><span class="pre">' + esc(CUR.sym) + '</span><input id="fAmt" class="num" autocomplete="off" placeholder="0"><label>Amount</label><div class="support" id="fAmtErr"></div></div>' +
       '<div class="section-h" style="padding-top:4px"><div class="title-s">Category</div><div class="body-s muted" id="fCatName">' + (chosen ? esc(chosen) : 'Pick one') + '</div></div>' +
       '<div class="catgrid" id="fCats">' + cats.map(function (c) {
         return '<button class="cattile rp' + (c === chosen ? ' on' : '') + '" data-c="' + esc(c) + '"><div class="ic">' + cic(catIcon(c)) + '</div><div class="label-m">' + esc(c) + '</div></button>';
@@ -1048,7 +1128,7 @@ function openAdd(opts) {
     '</div><div class="page-foot"><button class="btn filled block rp" id="aSave">' + ic('check') + (ed ? 'Save changes' : 'Save entry') + '</button></div>', { up: true, name: 'add' });
   var amt = el.querySelector('#fAmt'), com = el.querySelector('#fCom'), date = el.querySelector('#fDate');
   if (ed) {
-    amt.value = Math.round(Number(ed.amount) || 0).toLocaleString('en-US');
+    amt.value = amtText(ed.amount);
     com.value = ed.comment || ''; el.querySelector('#fComWrap').classList.toggle('filled', !!com.value);
     if (ed.date) date.value = ed.date;
   }
@@ -1063,7 +1143,7 @@ function openAdd(opts) {
   };
   com.oninput = function () { el.querySelector('#fComWrap').classList.toggle('filled', !!com.value); };
   com.onkeydown = function (e) { if (e.key === 'Enter') com.blur(); };
-  amt.oninput = function () { var raw = amt.value.replace(/[^0-9]/g, ''); amt.value = raw ? Number(raw).toLocaleString('en-US') : ''; el.querySelector('#fAmtWrap').classList.remove('err'); el.querySelector('#fAmtErr').textContent = ''; };
+  amountBox(amt, function () { el.querySelector('#fAmtWrap').classList.remove('err'); el.querySelector('#fAmtErr').textContent = ''; });
   Array.prototype.forEach.call(el.querySelectorAll('#fCats .cattile'), function (b) {
     b.onclick = function () {
       haptic(); chosen = b.getAttribute('data-c');
@@ -1074,7 +1154,7 @@ function openAdd(opts) {
   if (!ed) setTimeout(function () { amt.focus(); }, 280);
   function save() {
     if (el.classList.contains('out')) return; // already saved and closing: a second tap must not save again
-    var a = Number(amt.value.replace(/[^0-9]/g, ''));
+    var a = parseAmt(amt.value);
     if (!a) { el.querySelector('#fAmtWrap').classList.add('err'); el.querySelector('#fAmtErr').textContent = 'Enter an amount'; amt.focus(); return; }
     if (!chosen) { el.querySelector('#fCatErr').textContent = 'Choose a category'; el.querySelector('#fCats').scrollIntoView({ behavior: 'smooth', block: 'center' }); return; }
     haptic();
@@ -1132,13 +1212,13 @@ function openCreate() {
   var el = pushPage('<header class="appbar"><button class="iconbtn rp on-surface" data-back aria-label="Close"><svg class="i" data-i="close"></svg></button><div class="title title-l" style="padding-left:4px">New month sheet</div></header>' +
     '<div class="scroller"><div data-body></div></div><div class="page-foot"><button class="btn filled block rp" data-create></button></div>', { up: true, name: 'create' });
   var catsCount = S.cats.length || (S.months[tpl] && S.months[tpl].categories.length) || DB.DEFAULT_CATEGORIES.length;
-  var incVal = f.income != null ? String(Math.round(f.income)) : '';
+  var incVal = f.income != null ? String(f.income) : '';
   function render() {
     var name = MONTHS[st.month - 1] + " '" + String(st.year).slice(-2);
     var html = '<div class="yearsel"><button class="iconbtn rp on-surface" data-y="-1" aria-label="Previous year">' + ic('back') + '</button><div class="headline-s num">' + st.year + '</div><button class="iconbtn rp on-surface" data-y="1" aria-label="Next year" style="transform:scaleX(-1)">' + ic('back') + '</button></div>' +
       '<div class="mgrid">' + MONTHS.map(function (m, i) { var ex = exists(st.year, i + 1); return '<button class="mchip rp label-l' + (st.month === i + 1 && !ex ? ' on' : '') + '" data-mo="' + (i + 1) + '"' + (ex ? ' disabled' : '') + '>' + (ex ? ic('check') : '') + m.slice(0, 3) + '</button>'; }).join('') + '</div>' +
       (S.t && S.t.months.length ? '<div class="body-s muted" style="padding:0 16px">Months with ✓ already have a sheet.</div>' : '') +
-      '<div class="field prefix' + (incVal ? ' filled' : '') + '" style="margin-top:24px"><span class="pre">Rs</span><input id="cInc" inputmode="numeric" value="' + esc(incVal) + '"><label>' + esc(f.incomeLabel) + ' for ' + esc(name) + '</label><div class="support">' + (tpl ? 'Copied from ' + esc(tpl) + ' — change it if needed' : 'Optional — your monthly income or budget') + '</div></div>' +
+      '<div class="field prefix' + (incVal ? ' filled' : '') + '" style="margin-top:24px"><span class="pre">' + esc(CUR.sym) + '</span><input id="cInc" value="' + (incVal ? esc(amtText(incVal)) : '') + '"><label>' + esc(f.incomeLabel) + ' for ' + esc(name) + '</label><div class="support">' + (tpl ? 'Copied from ' + esc(tpl) + ' — change it if needed' : 'Optional — your monthly income or budget') + '</div></div>' +
       '<div class="preview">' + ic('info') + '<div class="body-m">' + (fresh
         ? (S.activeId ? 'Adds a tab <b>' + esc(name) + '</b> to your sheet' : 'Creates your own Google Sheet “Hisaab – ' + esc((S.user && S.user.name) || 'My') + ' expenses” in your Drive with a tab <b>' + esc(name) + '</b>') + ' and ' + catsCount + ' starter categories. Only you can see it until you share it.'
         : 'Creates a new tab <b>' + esc(name) + '</b> with the same ' + catsCount + ' categories and formulas as <b>' + esc(tpl) + '</b>. Daily expenses and other income start empty.') + '</div></div>' +
@@ -1149,7 +1229,7 @@ function openCreate() {
     Array.prototype.forEach.call(el.querySelectorAll('[data-y]'), function (b) { b.onclick = function () { st.year += +b.getAttribute('data-y'); render(); }; });
     Array.prototype.forEach.call(el.querySelectorAll('[data-mo]'), function (b) { b.onclick = function () { haptic(); st.month = +b.getAttribute('data-mo'); render(); }; });
     var h = el.querySelector('[data-hide]'); if (h) h.onclick = function () { st.hide = !st.hide; render(); };
-    var inc = el.querySelector('#cInc'); inc.oninput = function () { incVal = inc.value.replace(/[^0-9]/g, ''); inc.parentNode.classList.toggle('filled', !!incVal); };
+    var inc = el.querySelector('#cInc'); amountBox(inc, function (v) { incVal = v ? String(parseAmt(v)) : ''; });
   }
   render();
   el.querySelector('[data-create]').onclick = function () {
@@ -1300,7 +1380,7 @@ function openDetail(e) {
   var edit = canEdit();
   var el = pushPage('<header class="appbar"><button class="iconbtn rp on-surface" data-back aria-label="Back"><svg class="i" data-i="back"></svg></button><div class="title title-l" style="padding-left:4px">Entry</div>' +
     (edit ? '<button class="iconbtn rp" id="dEditTop" aria-label="Edit"><svg class="i" data-i="edit"></svg></button><button class="iconbtn rp" id="dDelTop" aria-label="Delete"><svg class="i" data-i="del"></svg></button>' : '') + '</header>' +
-    '<div class="scroller"><div class="detail-head"><div class="avatar lg">' + cic(catIcon(e.category)) + '</div><div class="display-s num" style="margin-top:8px">' + money(e.amount) + '</div><div class="title-m muted">' + esc(e.category) + '</div></div>' +
+    '<div class="scroller"><div class="detail-head"><div class="avatar lg">' + cic(catIcon(e.category)) + '</div><div class="display-s num" style="margin-top:8px">' + bigMoney(e.amount) + '</div><div class="title-m muted">' + esc(e.category) + '</div></div>' +
     '<div class="card" style="margin:0 16px">' +
       '<div class="set-li">' + ic('calDay') + '<div class="txt"><div class="label-m muted">Date</div><div class="body-l">' + esc(niceDate(e.date, true)) + '</div></div></div><div class="divider"></div>' +
       '<div class="set-li">' + ic('comment') + '<div class="txt"><div class="label-m muted">Comments</div><div class="body-l" style="word-break:break-word">' + (e.comment ? esc(e.comment) : '<span class="muted">No comment</span>') + '</div></div></div><div class="divider"></div>' +
