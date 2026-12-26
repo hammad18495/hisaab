@@ -5,7 +5,7 @@
 var CFG = window.HISAAB_CONFIG;
 var SHEETS = 'https://sheets.googleapis.com/v4/spreadsheets';
 var DRIVE = 'https://www.googleapis.com/drive/v3/files';
-var SETTINGS_TAB = '_Hisaab';
+var SETTINGS_TAB = '_Hisaab', TRASH_TAB = '_HisaabTrash', TRASH_DAYS = 30;
 var MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 var DEFAULT_CATEGORIES = [
   ['Grocery', 'cart'], ['Bills', 'bills'], ['Medical', 'medical'], ['Fruits and Vegetables', 'fruit'], ['Milk/Yogurt', 'milk'],
@@ -115,9 +115,9 @@ function parseTextDate(s, key) {
   return pick ? pick[0] + '-' + pad2(pick[1]) + '-' + pad2(pick[2]) : null;
 }
 /** Note on column A: "Added by Name <email>\n2026-10-08 14:05" */
-function addedByNote(user) {
+function addedByNote(user, at) {
   var d = new Date();
-  return 'Added by ' + (user && user.name || 'Someone') + ' <' + (user && user.email || '') + '>\n' + isoOf(d) + ' ' + pad2(d.getHours()) + ':' + pad2(d.getMinutes()) + '\n(via Hisaab)';
+  return 'Added by ' + (user && user.name || 'Someone') + ' <' + (user && user.email || '') + '>\n' + (at || isoOf(d) + ' ' + pad2(d.getHours()) + ':' + pad2(d.getMinutes())) + '\n(via Hisaab)';
 }
 function parseAddedBy(note) {
   var m = /Added by (.*?) <([^>]*)>(?:\s*\n\s*(\d{4}-\d{2}-\d{2} \d{2}:\d{2}))?/.exec(note || '');
@@ -200,7 +200,7 @@ function writeSettings(id, m, s) {
 /** Lists month tabs (DATE header) and summary tabs, newest month first. */
 function tabs(id) {
   return meta(id).then(function (m) {
-    var sheets = m.sheets.map(function (s) { return s.properties; }).filter(function (p) { return p.title !== SETTINGS_TAB; });
+    var sheets = m.sheets.map(function (s) { return s.properties; }).filter(function (p) { return p.title !== SETTINGS_TAB && p.title !== TRASH_TAB; });
     if (!sheets.length) return { meta: m, months: [], summaries: [], current: null };
     var ranges = sheets.map(function (p) { return a1(p.title) + '!A1:F15'; });
     return api('GET', SHEETS + '/' + id + '/values:batchGet?' + ranges.map(function (r) { return 'ranges=' + encodeURIComponent(r); }).join('&') + '&valueRenderOption=UNFORMATTED_VALUE&majorDimension=ROWS')
@@ -364,6 +364,96 @@ function deleteEntry(id, tab, e) {
     var v = (r.values || [[]])[0] || [];
     if (str(v[1]) !== str(e.category) || num(v[2]) !== num(e.amount)) throw new Error('This entry changed in the sheet. Refresh and try again.');
     return api('POST', SHEETS + '/' + id + ':batchUpdate', { requests: [{ deleteRange: { range: { sheetId: tab.sheetId, startRowIndex: e.row - 1, endRowIndex: e.row, startColumnIndex: 0, endColumnIndex: 4 }, shiftDimension: 'ROWS' } }] });
+  });
+}
+/* ---------- trash ----------
+   A hidden tab in the same Google Sheet, so everyone the sheet is shared with sees the same trash. */
+var TRASH_HEAD = ['Deleted at', 'Deleted by', 'Deleted by email', 'Month tab', 'Tab id', 'Date', 'Category', 'Amount', 'Comments', 'Added by', 'Added by email', 'Added at', 'Id'];
+function trashTab(id) {
+  return meta(id).then(function (m) {
+    var s = m.sheets.filter(function (x) { return x.properties.title === TRASH_TAB; })[0];
+    return s ? s.properties : null;
+  });
+}
+function textCell(v) { return { userEnteredValue: { stringValue: String(v == null ? '' : v) } }; }
+function ensureTrash(id) {
+  return trashTab(id).then(function (p) {
+    if (p) return p;
+    return api('POST', SHEETS + '/' + id + ':batchUpdate', { requests: [{ addSheet: { properties: { title: TRASH_TAB, hidden: true, gridProperties: { rowCount: 100, columnCount: TRASH_HEAD.length } } } }] }).then(function (r) {
+      var np = r.replies[0].addSheet.properties;
+      return api('POST', SHEETS + '/' + id + ':batchUpdate', { requests: [{ updateCells: { range: gr(np.sheetId, 0, 1, 0, TRASH_HEAD.length), rows: [{ values: TRASH_HEAD.map(textCell) }], fields: 'userEnteredValue' } }] }).then(function () { return np; });
+    }, function (err) {
+      if (err.auth || err.offline) throw err;
+      return trashTab(id).then(function (p2) { if (p2) return p2; throw err; }); // someone else created it at the same moment
+    });
+  });
+}
+/** Delete an entry and put it in the trash. Both happen in one request, so an entry can't be lost or doubled. */
+function trashEntry(id, tab, e, user) {
+  var tid = 't' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7), by = e.addedBy || {};
+  return ensureTrash(id).then(function (tr) {
+    return api('GET', SHEETS + '/' + id + '/values/' + encodeURIComponent(a1(tab.name) + '!A' + e.row + ':D' + e.row) + '?valueRenderOption=UNFORMATTED_VALUE').then(function (r) {
+      var v = (r.values || [[]])[0] || [];
+      if (str(v[1]) !== str(e.category) || num(v[2]) !== num(e.amount) || str(v[3]) !== str(e.comment)) throw new Error('This entry changed in the sheet. Refresh and try again.');
+      var c = [new Date().toISOString(), user && user.name, user && user.email, tab.name, String(tab.sheetId), e.date, e.category, null, e.comment, by.name, by.email, by.at, tid].map(textCell);
+      c[7] = { userEnteredValue: { numberValue: Number(e.amount) } };
+      return api('POST', SHEETS + '/' + id + ':batchUpdate', { requests: [
+        { appendCells: { sheetId: tr.sheetId, rows: [{ values: c }], fields: 'userEnteredValue' } },
+        { deleteRange: { range: gr(tab.sheetId, e.row - 1, e.row, 0, 4), shiftDimension: 'ROWS' } }
+      ] });
+    });
+  }).then(function () { return tid; });
+}
+function readTrash(id) {
+  return trashTab(id).then(function (p) {
+    if (!p) return { tab: null, items: [] };
+    return api('GET', SHEETS + '/' + id + '/values/' + encodeURIComponent(a1(TRASH_TAB) + '!A2:M') + '?valueRenderOption=UNFORMATTED_VALUE').then(function (r) {
+      var now = Date.now(), items = [];
+      (r.values || []).forEach(function (v, i) {
+        var at = Date.parse(str(v[0])); if (!str(v[12]) || isNaN(at)) return;
+        items.push({ id: str(v[12]), at: at, daysLeft: Math.ceil((at + TRASH_DAYS * 864e5 - now) / 864e5), row: i + 1, by: { name: str(v[1]), email: str(v[2]) }, tab: str(v[3]), tabId: str(v[4]), date: str(v[5]), category: str(v[6]), amount: num(v[7]) || 0, comment: str(v[8]), addedBy: str(v[9]) || str(v[10]) ? { name: str(v[9]), email: str(v[10]), at: str(v[11]) } : null });
+      });
+      return { tab: p, items: items };
+    });
+  });
+}
+function dropRows(sheetId, items) {
+  return items.map(function (x) { return x.row; }).sort(function (a, b) { return b - a; }).map(function (r) { return { deleteDimension: { range: { sheetId: sheetId, dimension: 'ROWS', startIndex: r, endIndex: r + 1 } } }; });
+}
+/** The trash without anything older than 30 days. canClean: also remove those rows from the sheet for good. */
+function listTrash(id, canClean) {
+  return readTrash(id).then(function (t) {
+    var old = t.items.filter(function (x) { return x.daysLeft <= 0; }), keep = t.items.filter(function (x) { return x.daysLeft > 0; }).sort(function (a, b) { return b.at - a.at; });
+    if (!old.length || !canClean) return keep;
+    return api('POST', SHEETS + '/' + id + ':batchUpdate', { requests: dropRows(t.tab.sheetId, old) }).then(function () { return keep; }, function (e) { if (e.auth) throw e; return keep; });
+  });
+}
+/** ids: trash ids to delete for good, or null for everything. */
+function deleteTrash(id, ids) {
+  return readTrash(id).then(function (t) {
+    var go = t.items.filter(function (x) { return !ids || ids.indexOf(x.id) >= 0; });
+    if (!go.length) return;
+    return api('POST', SHEETS + '/' + id + ':batchUpdate', { requests: dropRows(t.tab.sheetId, go) });
+  });
+}
+/** Put a trashed entry back in its month (as category, if given) and take it out of the trash, in one request. */
+function restoreTrash(id, t, trashId, category) {
+  return readTrash(id).then(function (tr) {
+    var x = tr.items.filter(function (i) { return i.id === trashId; })[0];
+    if (!x) throw new Error('This entry is no longer in the trash. Someone may have restored or deleted it.');
+    var tab = t.months.filter(function (m) { return String(m.sheetId) === x.tabId; })[0] || t.months.filter(function (m) { return m.name === x.tab; })[0];
+    if (!tab) throw new Error('The month “' + x.tab + '” is no longer in your sheet, so this entry can’t go back');
+    var first = (tab.header >= 0 ? tab.header : 5) + 2;
+    return api('GET', SHEETS + '/' + id + '/values/' + encodeURIComponent(a1(tab.name) + '!A' + first + ':D') + '?valueRenderOption=UNFORMATTED_VALUE').then(function (r) {
+      var row = first + (r.values || []).length, reqs = [], p = x.date.split('-').map(Number);
+      if (row > (tab.rowCount || 1000)) { reqs.push({ appendDimension: { sheetId: tab.sheetId, dimension: 'ROWS', length: 50 } }); tab.rowCount = (tab.rowCount || 0) + 50; }
+      var d = p.length === 3 && p.every(function (n) { return n > 0; }) ? { userEnteredValue: { numberValue: Math.round(Date.UTC(p[0], p[1] - 1, p[2]) / 864e5) + 25569 }, userEnteredFormat: { numberFormat: { type: 'DATE', pattern: 'm/d/yyyy' } } } : textCell(x.date);
+      if (x.addedBy) d.note = addedByNote(x.addedBy, x.addedBy.at);
+      reqs.push({ updateCells: { range: gr(tab.sheetId, row - 1, row, 0, 1), rows: [{ values: [d] }], fields: 'userEnteredValue,userEnteredFormat.numberFormat,note' } });
+      reqs.push({ updateCells: { range: gr(tab.sheetId, row - 1, row, 1, 4), rows: [{ values: [textCell(category || x.category), { userEnteredValue: { numberValue: x.amount } }, textCell(x.comment)] }], fields: 'userEnteredValue' } });
+      reqs.push(dropRows(tr.tab.sheetId, [x])[0]);
+      return api('POST', SHEETS + '/' + id + ':batchUpdate', { requests: reqs });
+    }).then(function () { return tab.name; });
   });
 }
 /** Edit an entry in place (same month tab). Checks the row still holds the original entry first. */
@@ -718,6 +808,9 @@ function renameCategory(id, t, name, next, user) {
       var found = requests.some(function (q) { return q.findReplace.matchEntireCell; });
       // Merging into a name an older month already uses would count both twice. (Not found = finishing an interrupted rename.)
       if (clash && found) throw new Error('“' + to + '” is already used in ' + clash);
+      // entries in the trash follow the new name too, so they still fit when restored
+      var bin = t.meta.sheets.filter(function (s) { return s.properties.title === TRASH_TAB; })[0];
+      if (bin && found) requests.push({ findReplace: { find: name, replacement: to, matchCase: true, matchEntireCell: true, range: gr(bin.properties.sheetId, 1, Math.max(2, bin.properties.gridProperties.rowCount), 6, 7) } });
       return (found ? api('POST', SHEETS + '/' + id + ':batchUpdate', { requests: requests }) : Promise.resolve()).then(function () { return saveRenamed(cats); });
     });
   });
@@ -737,7 +830,7 @@ window.HisaabDB = {
   login: login, handleRedirect: handleRedirect, logout: logout, getAuth: getAuth, tokenValid: tokenValid, me: me,
   findOwnSheet: findOwnSheet, suggestExisting: suggestExisting, fileInfo: fileInfo, markSheet: markSheet, sharedWithMe: sharedWithMe,
   share: share, listPermissions: listPermissions, removePermission: removePermission,
-  tabs: tabs, month: month, allEntries: allEntries, addEntry: addEntry, deleteEntry: deleteEntry, updateEntry: updateEntry, moveEntry: moveEntry, setIncome: setIncome, addOtherIncome: addOtherIncome, removeOtherIncome: removeOtherIncome,
+  tabs: tabs, month: month, allEntries: allEntries, addEntry: addEntry, deleteEntry: deleteEntry, trashEntry: trashEntry, listTrash: listTrash, deleteTrash: deleteTrash, restoreTrash: restoreTrash, updateEntry: updateEntry, moveEntry: moveEntry, setIncome: setIncome, addOtherIncome: addOtherIncome, removeOtherIncome: removeOtherIncome,
   createSpreadsheet: createSpreadsheet, createMonth: createMonth, ensureSettings: ensureSettings,
   getCategories: getCategories, addCategory: addCategory, categoryUsage: categoryUsage, removeCategory: removeCategory, renameCategory: renameCategory, badCategoryName: badCategoryName, updateCategoryIcon: updateCategoryIcon
 };

@@ -3,7 +3,7 @@
 'use strict';
 var DB = window.HisaabDB;
 var ICONS = window.HISAAB_ICONS.ui, CAT_ICONS = window.HISAAB_ICONS.cats;
-var APP_VERSION = '2.0';
+var APP_VERSION = '2.1';
 var MONTHS = DB.MONTHS;
 
 /* ================= small utils ================= */
@@ -48,11 +48,14 @@ var native = window.AndroidBridge || null;
 function haptic() { try { if (native && native.haptic) native.haptic(); else if (navigator.vibrate) navigator.vibrate(8); } catch (e) {} }
 
 /* ================= theme ================= */
+var COLORS = [['', 'Green', '#006c4c'], ['teal', 'Teal', '#005a59'], ['navy', 'Navy blue', '#0f4f97'], ['indigo', 'Indigo', '#4145a2'], ['purple', 'Purple', '#673c8c'], ['plum', 'Plum', '#7b3964'], ['bronze', 'Bronze', '#754500'], ['olive', 'Olive', '#525300'], ['graphite', 'Graphite', '#4b5057']];
 function applyTheme() {
+  var col = store('color'), root = document.documentElement;
+  if (col && COLORS.some(function (c) { return c[0] === col; })) root.setAttribute('data-color', col); else root.removeAttribute('data-color');
   var t = store('theme');
   if (t === 'dark' || t === 'light') document.documentElement.setAttribute('data-theme', t); else document.documentElement.removeAttribute('data-theme');
   var dark = isDark();
-  var meta = document.querySelector('meta[name=theme-color]'); if (meta) meta.setAttribute('content', dark ? '#111412' : '#f8faf6');
+  var meta = document.querySelector('meta[name=theme-color]'); if (meta) meta.setAttribute('content', getComputedStyle(root).getPropertyValue('--surface').trim() || (dark ? '#111412' : '#f8faf6'));
 }
 function isDark() { var t = store('theme'); return t ? t === 'dark' : !!(window.matchMedia && matchMedia('(prefers-color-scheme: dark)').matches); }
 
@@ -349,7 +352,7 @@ function loadActive() {
   }).then(function () {
     if (seq !== loadSeq) return;
     S.loading = false; saveCache(); renderHome(); refreshOpenPages();
-    flushQueue();
+    flushQueue(); cleanTrash();
   }).catch(function (e) {
     if (seq !== loadSeq) return;
     S.loading = false; if (!e.auth) S.error = e.message; renderHome();
@@ -555,6 +558,8 @@ function openDrawer() {
     '<div class="who"><div class="pic">' + pic + '</div><div class="txt"><div class="title-m">' + esc(u.name || 'Signed in') + '</div><div class="body-s muted">' + esc(u.email || '') + '</div></div></div>' +
     (S.sheets.length ? '<div class="sect title-s">Expense sheets</div>' + sheetsHtml + '<hr>' : '') +
     '<button class="ditem rp" id="dTheme">' + ic(isDark() ? 'moon' : 'sun') + '<span class="lbl">Dark theme</span><span class="switch' + (isDark() ? ' on' : '') + '"></span></button>' +
+    '<button class="ditem rp" id="dColor">' + ic('palette') + '<span class="lbl">App color<span class="sub">' + esc(colorName()) + '</span></span><span class="swatch" style="background:var(--primary)"></span></button>' +
+    (a ? '<button class="ditem rp" id="dTrash">' + ic('del') + '<span class="lbl">Trash<span class="sub">Deleted entries from the last 30 days</span></span></button>' : '') +
     '<button class="ditem rp" id="dShare"' + (a && isOwner() ? '' : ' disabled style="opacity:.45"') + '>' + ic('share') + '<span class="lbl">Share your expenses<span class="sub">' + (a && isOwner() ? 'With a friend or relative' : a ? 'Only the owner can share' : 'Create your first month first') + '</span></span></button>' +
     '<button class="ditem rp" id="dRequests">' + ic('inbox') + '<span class="lbl">Sharing requests</span>' + (n ? '<span class="count">' + n + '</span>' : '') + '</button>' +
     '<hr>' +
@@ -570,6 +575,8 @@ function openDrawer() {
     b.onclick = function () { switchSheet(b.getAttribute('data-sheet')); closeOverlay(); };
   });
   $('dTheme').onclick = function () { store('theme', isDark() ? 'light' : 'dark'); applyTheme(); haptic(); openDrawer(); };
+  $('dColor').onclick = function () { closeOverlay(); openTheme(); };
+  if ($('dTrash')) $('dTrash').onclick = function () { closeOverlay(); openTrash(); };
   $('dShare').onclick = function () { if (!(a && isOwner())) return; closeOverlay(); openShare(); };
   $('dRequests').onclick = function () { closeOverlay(); openRequests(); };
   var c = $('dConnect'); if (c) c.onclick = function () { closeOverlay(); openConnect(); };
@@ -819,8 +826,12 @@ function renderDaily(el, d) {
     var groups = [], byDay = {};
     rows.forEach(function (e) { var k = e.date || ''; if (!byDay[k]) { byDay[k] = []; groups.push(k); } byDay[k].push(e); });
     html += '<div class="summary-strip"><div class="body-m muted">' + rows.length + ' entr' + (rows.length === 1 ? 'y' : 'ies') + (st.filter !== 'All' ? ' · ' + esc(st.filter) : '') + '</div><div class="title-m num">' + money(sum(rows)) + '</div></div>';
+    if (canEdit() && !store('swipeSeen')) html += '<div class="swipehint body-s muted">' + ic('info') + 'Swipe an entry left to delete it, or right to edit it.</div>';
     html += groups.map(function (day) {
-      return '<div class="dayhead"><div class="title-s">' + esc(niceDate(day)) + '</div><div class="title-s num">' + money(sum(byDay[day])) + '</div></div>' + byDay[day].map(function (e) { return entryRow(e, 'd' + rows.indexOf(e)); }).join('');
+      return '<div class="dayhead"><div class="title-s">' + esc(niceDate(day)) + '</div><div class="title-s num">' + money(sum(byDay[day])) + '</div></div>' + byDay[day].map(function (e) {
+        var r = entryRow(e, 'd' + rows.indexOf(e));
+        return canEdit() ? '<div class="swipe"><div class="sw-bg sw-edit">' + ic('edit') + '<span class="label-l">Edit</span></div><div class="sw-bg sw-del"><span class="label-l">Delete</span>' + ic('del') + '</div>' + r + '</div>' : r;
+      }).join('');
     }).join('');
   }
   body.innerHTML = html;
@@ -829,7 +840,47 @@ function renderDaily(el, d) {
   var clr = body.querySelector('[data-clear]'); if (clr) clr.onclick = function () { st.q = ''; renderMonth(el); };
   Array.prototype.forEach.call(body.querySelectorAll('[data-f]'), function (b) { b.onclick = function () { st.filter = b.getAttribute('data-f'); renderMonth(el); }; });
   var on = body.querySelector('[data-chips] .on'); if (on) body.querySelector('[data-chips]').scrollLeft = on.offsetLeft - 16;
-  Array.prototype.forEach.call(body.querySelectorAll('[data-e]'), function (b) { b.onclick = function () { openDetail(rows[+b.getAttribute('data-e').slice(1)]); }; });
+  Array.prototype.forEach.call(body.querySelectorAll('[data-e]'), function (b) { var e = rows[+b.getAttribute('data-e').slice(1)]; b.onclick = function () { openDetail(e); }; if (b.parentNode.classList.contains('swipe')) bindSwipe(b, e); });
+}
+/** Swipe an entry row: left asks to delete, right asks to edit. Nothing happens without the confirmation. */
+function bindSwipe(b, e) {
+  var x0 = null, y0 = 0, dx = 0, lock = '', box = b.parentNode, LIMIT = 72, moved = false;
+  function reset() { b.style.transition = 'transform .22s cubic-bezier(.2,0,0,1)'; b.style.transform = ''; setTimeout(function () { box.classList.remove('l', 'r', 'go'); }, 220); }
+  b.addEventListener('touchstart', function (ev) {
+    var t = ev.touches[0]; moved = false;
+    // leave the screen edges to the phone's own back gesture
+    if (ev.touches.length > 1 || t.clientX < 24 || t.clientX > window.innerWidth - 24) { x0 = null; return; }
+    x0 = t.clientX; y0 = t.clientY; dx = 0; lock = ''; b.style.transition = 'none';
+  }, { passive: true });
+  b.addEventListener('touchmove', function (ev) {
+    if (x0 === null) return;
+    var t = ev.touches[0], mx = t.clientX - x0, my = t.clientY - y0;
+    if (!lock) { if (Math.abs(mx) < 10 && Math.abs(my) < 10) return; lock = Math.abs(mx) > Math.abs(my) * 1.5 ? 'x' : 'y'; }
+    if (lock === 'y') return;
+    if (ev.cancelable) ev.preventDefault();
+    moved = true; dx = Math.max(-132, Math.min(132, mx));
+    b.style.transform = 'translateX(' + dx + 'px)';
+    box.classList.toggle('l', dx < 0); box.classList.toggle('r', dx > 0);
+    var go = Math.abs(dx) >= LIMIT; if (go && !box.classList.contains('go')) haptic(); box.classList.toggle('go', go);
+  }, { passive: false });
+  function end(ev) {
+    if (x0 === null) return; x0 = null;
+    if (lock !== 'x') return;
+    var d = dx; dx = 0; reset();
+    if (ev.type === 'touchcancel' || Math.abs(d) < LIMIT) return;
+    store('swipeSeen', true);
+    if (d < 0) askDelete(e); else askEdit(e);
+  }
+  b.addEventListener('touchend', end); b.addEventListener('touchcancel', end);
+  b.addEventListener('click', function (ev) { if (moved) { moved = false; ev.stopImmediatePropagation(); ev.preventDefault(); } }, true);
+}
+function entryLine(e) { return '<b>' + money(e.amount) + '</b> · ' + esc(e.category) + (e.comment ? ' · ' + esc(e.comment) : '') + (e.date ? '<br>' + esc(niceDate(e.date, true)) : ''); }
+function askEdit(e) {
+  dialog('Edit this entry?', entryLine(e), [{ label: 'Cancel' }, { label: 'Edit', run: function () { openAdd({ edit: e }); } }]);
+}
+function askDelete(e) {
+  dialog('Delete this entry?', entryLine(e) + '<br><br>' + (e.pending ? 'It hasn’t been synced yet, so it can’t go to the trash. This deletes it for good.' : 'It moves to the trash, where you can restore it for 30 days.'),
+    [{ label: 'Cancel' }, { label: 'Delete', danger: true, run: function () { doDelete(e); } }]);
 }
 function renderSummary(el, y) {
   var body = el.querySelector('[data-body]'), tot = {};
@@ -969,13 +1020,13 @@ function saveEdit(e, n) {
   // Not synced yet: just change the queued entry on this phone.
   if (e.pending) {
     queue.forEach(function (q) { if (q.id === e.id) Object.assign(q, n); }); store('queue', queue);
-    popPage(); popPage(); renderHome(); refreshOpenMonth(e.tab); if (n.tab !== e.tab) refreshOpenMonth(n.tab);
+    popPage(); closeDetail(); renderHome(); refreshOpenMonth(e.tab); if (n.tab !== e.tab) refreshOpenMonth(n.tab);
     snack('Entry updated'); flushQueue(); return;
   }
   if (e.local && !e.row) { snack('Still syncing — try again in a moment'); return; }
   var from = tabInfo(e.tab), to = tabInfo(n.tab);
   if (!from || !to) { snack('Couldn’t find that month sheet. Refresh and try again.'); return; }
-  popPage(); popPage(); snack('Saving changes…');
+  popPage(); closeDetail(); snack('Saving changes…');
   var by = { name: (S.user && S.user.name) || '', email: (S.user && S.user.email) || '' };
   var p = n.tab === e.tab ? DB.updateEntry(S.activeId, from, e, n, by) : DB.moveEntry(S.activeId, from, to, e, Object.assign({ by: by }, n));
   guard(p).then(function () {
@@ -1135,6 +1186,7 @@ function doRemove(name, mapTo, keepHistory) {
 }
 
 /* ================= DETAIL ================= */
+function closeDetail() { var p = pageStack[pageStack.length - 1]; if (p && p.name === 'detail') popPage(); }
 function openDetail(e) {
   var edit = canEdit();
   var el = pushPage('<header class="appbar"><button class="iconbtn rp on-surface" data-back aria-label="Back"><svg class="i" data-i="back"></svg></button><div class="title title-l" style="padding-left:4px">Entry</div>' +
@@ -1152,21 +1204,96 @@ function openDetail(e) {
   var goEdit = function () { haptic(); openAdd({ edit: e }); };
   el.querySelector('#dEdit').onclick = goEdit; el.querySelector('#dEditTop').onclick = goEdit;
   el.querySelector('#dDup').onclick = function () { popPage(); setTimeout(function () { openAdd({ tab: e.tab, category: e.category }); }, 120); };
-  var ask = function () {
-    dialog('Delete entry?', money(e.amount) + ' · ' + esc(e.category) + (e.comment ? ' · ' + esc(e.comment) : '') + '<br><br>' + (e.pending ? 'It hasn’t been synced yet.' : 'This removes it from the ' + esc(e.tab) + ' sheet.'),
-      [{ label: 'Cancel' }, { label: 'Delete', danger: true, run: function () { doDelete(e); } }]);
-  };
+  var ask = function () { askDelete(e); };
   el.querySelector('#dDel').onclick = ask; el.querySelector('#dDelTop').onclick = ask;
 }
 function doDelete(e) {
-  if (e.pending) { queue = queue.filter(function (q) { return q.id !== e.id; }); store('queue', queue); popPage(); renderHome(); refreshOpenMonth(e.tab); snack('Entry removed'); return; }
+  if (e.pending) { queue = queue.filter(function (q) { return q.id !== e.id; }); store('queue', queue); closeDetail(); renderHome(); refreshOpenMonth(e.tab); snack('Entry deleted'); return; }
   if (e.local && !e.row) { snack('Still syncing — try again in a moment'); return; }
-  popPage(); snack('Deleting…');
-  guard(DB.deleteEntry(S.activeId, tabInfo(e.tab), e)).then(function () {
+  closeDetail(); snack('Deleting…');
+  var sid = S.activeId;
+  guard(DB.trashEntry(sid, tabInfo(e.tab), e, S.user)).then(function (tid) {
     recent = recent.filter(function (r) { return r.id !== e.id; });
     var d = S.months[e.tab]; if (d) d.entries = d.entries.filter(function (x) { return !(x.row === e.row && x.amount === e.amount && x.category === e.category); });
-    renderHome(); refreshOpenMonth(e.tab); snack('Entry deleted'); loadMonth(e.tab);
+    renderHome(); refreshOpenMonth(e.tab); snack('Moved to trash', 'Undo', function () { if (S.activeId === sid) restoreEntry(tid, e.category, e.tab); }); loadMonth(e.tab);
   }).catch(function (err) { if (!err.auth) snack('Couldn’t delete: ' + err.message); loadMonth(e.tab); });
+}
+
+/* ================= TRASH ================= */
+function restoreEntry(tid, category, month) {
+  snack('Restoring…');
+  return guard(DB.restoreTrash(S.activeId, S.t, tid, category)).then(function (name) {
+    snack('Restored to ' + name); renderHome(); loadMonth(name); return true;
+  }).catch(function (e) { if (!e.auth) snack('Couldn’t restore: ' + e.message); return false; });
+}
+function openTrash() {
+  if (!S.activeId) return;
+  var id = S.activeId, edit = canEdit(), items = null, shared = S.sheets.some(function (s) { return s.id === id && s.role !== 'owner'; });
+  var el = pushPage('<header class="appbar"><button class="iconbtn rp on-surface" data-back aria-label="Back"><svg class="i" data-i="back"></svg></button><div class="title title-l" style="padding-left:4px">Trash</div>' +
+    '<button class="textbtn rp label-l hidden" data-empty style="color:var(--error)">Empty trash</button></header><div class="linear" data-loading></div><div class="scroller"><div data-body></div></div>', { name: 'trash' });
+  var body = el.querySelector('[data-body]'), emptyBtn = el.querySelector('[data-empty]');
+  function busy(on) { el.querySelector('[data-loading]').classList.toggle('hidden', !on); }
+  function load() {
+    busy(true);
+    return guard(DB.listTrash(id, edit)).then(function (l) { items = l; busy(false); draw(); }).catch(function (e) {
+      busy(false); if (e.auth) return;
+      body.innerHTML = '<div class="empty">' + ic('cloudOff') + '<div class="title-m" style="color:var(--on-surface)">Couldn’t open the trash</div><div class="body-m" style="margin:6px 0 16px">' + esc(e.message) + '</div><button class="btn tonal rp" data-retry>Try again</button></div>';
+      body.querySelector('[data-retry]').onclick = load;
+    });
+  }
+  function draw() {
+    emptyBtn.classList.toggle('hidden', !edit || !items.length);
+    if (!items.length) { body.innerHTML = '<div class="empty">' + ic('del') + '<div class="title-m" style="color:var(--on-surface)">Trash is empty</div><div class="body-m" style="margin-top:6px">Entries you delete stay here for 30 days.</div></div>'; return; }
+    body.innerHTML = '<div class="body-m muted" style="padding:8px 16px 12px">Entries are deleted for good after 30 days. ' + (shared || edit ? 'Everyone who shares this sheet sees the same trash.' : '') + (edit ? '' : ' You have view-only access.') + '</div>' +
+      items.map(function (x, i) {
+        var who = whoLabel(x.by);
+        return '<div class="card trashcard"><div class="li"><div class="avatar">' + cic(catIcon(x.category)) + '</div><div class="txt"><div class="body-l">' + esc(x.category) + '</div><div class="body-m muted">' + esc((x.comment ? x.comment + ' · ' : '') + (x.date ? niceDate(x.date) : 'No date')) + '</div></div><div class="trail title-m num">' + money(x.amount) + '</div></div>' +
+          '<div class="body-s muted" style="padding:0 16px">From ' + esc(x.tab) + ' · deleted ' + (who ? 'by ' + esc(who) + ', ' : '') + ago(x.at) + '<br><b>' + (x.daysLeft === 1 ? '1 day' : x.daysLeft + ' days') + ' left</b></div>' +
+          (edit ? '<div class="trashacts"><button class="textbtn rp label-l" data-del="' + i + '" style="color:var(--error)">Delete forever</button><button class="btn tonal rp" data-res="' + i + '">Restore</button></div>' : '<div style="height:12px"></div>') + '</div>';
+      }).join('') + '<div style="height:24px"></div>';
+    Array.prototype.forEach.call(body.querySelectorAll('[data-res]'), function (b) { b.onclick = function () { haptic(); restore(items[+b.getAttribute('data-res')]); }; });
+    Array.prototype.forEach.call(body.querySelectorAll('[data-del]'), function (b) { b.onclick = function () {
+      var x = items[+b.getAttribute('data-del')];
+      dialog('Delete forever?', entryLine(x) + '<br><br>You can’t restore it after this.', [{ label: 'Cancel' }, { label: 'Delete forever', danger: true, run: function () { wipe([x.id], 'Deleted forever'); } }]);
+    }; });
+  }
+  function wipe(ids, msg) { busy(true); guard(DB.deleteTrash(id, ids)).then(function () { snack(msg); return load(); }).catch(function (e) { busy(false); if (!e.auth) snack('Couldn’t delete: ' + e.message); }); }
+  function restore(x) {
+    var names = S.cats.map(function (c) { return c.name; });
+    function go(cat) { busy(true); restoreEntry(x.id, cat, x.tab).then(function () { if (el.isConnected) load(); }); }
+    if (!names.length || names.indexOf(x.category) >= 0) { go(null); return; }
+    // its category was removed since: without a choice it wouldn't be counted in the month's category list
+    var pick = null;
+    dialog('Choose a category', '<div class="body-m" style="padding:0 24px 12px">“' + esc(x.category) + '” is no longer one of your categories. Restore this entry as:</div>' + names.concat(['']).map(function (n) {
+      return '<button class="opt rp" data-to="' + esc(n) + '"><span class="radio"></span><span class="txt body-l" style="color:var(--on-surface)">' + (n ? esc(n) : 'Keep “' + esc(x.category) + '”') + '</span></button>'; }).join(''),
+      [{ label: 'Cancel' }, { label: 'Restore', keep: true, run: function () { if (pick === null) { snack('Choose a category first'); return; } closeOverlay(); go(pick || null); } }], { list: true, noPad: true });
+    Array.prototype.forEach.call($('overlay').querySelectorAll('[data-to]'), function (b) { b.onclick = function () { pick = b.getAttribute('data-to'); Array.prototype.forEach.call($('overlay').querySelectorAll('[data-to]'), function (y) { y.classList.toggle('on', y === b); }); }; });
+  }
+  emptyBtn.onclick = function () { dialog('Empty trash?', 'This deletes ' + (items.length === 1 ? '1 entry' : items.length + ' entries') + ' forever, for everyone who shares this sheet.', [{ label: 'Cancel' }, { label: 'Empty trash', danger: true, run: function () { wipe(null, 'Trash emptied'); } }]); };
+  load();
+}
+/** Hisaab has no server, so expired trash is cleared when someone who can edit opens the app (at most once a day per phone). */
+function cleanTrash() {
+  var id = S.activeId, k = 'trashClean', done = store(k) || {};
+  if (!id || !canEdit() || done[id] === today()) return;
+  DB.listTrash(id, true).then(function () { var d = store(k) || {}; d[id] = today(); store(k, d); }).catch(function () {});
+}
+
+/* ================= APP COLOR ================= */
+function colorName() { var c = store('color') || ''; return (COLORS.filter(function (x) { return x[0] === c; })[0] || COLORS[0])[1]; }
+function openTheme() {
+  var el = pushPage('<header class="appbar"><button class="iconbtn rp on-surface" data-back aria-label="Back"><svg class="i" data-i="back"></svg></button><div class="title title-l" style="padding-left:4px">Theme</div></header><div class="scroller"><div data-body></div></div>', { name: 'theme' });
+  function draw() {
+    var mode = store('theme') || '', col = store('color') || '';
+    el.querySelector('[data-body]').innerHTML = '<div class="section-h"><div class="title-s">Brightness</div></div><div class="modes" role="radiogroup" aria-label="Brightness">' + [['', 'Same as phone', 'set'], ['light', 'Light', 'sun'], ['dark', 'Dark', 'moon']].map(function (m) {
+      return '<button class="rp label-l' + (m[0] === mode ? ' on' : '') + '" role="radio" aria-checked="' + (m[0] === mode) + '" data-mode="' + m[0] + '">' + (m[2] === 'set' ? ic('phone') : ic(m[2])) + m[1] + '</button>'; }).join('') + '</div>' +
+      '<div class="section-h"><div class="title-s">App color</div></div><div class="colors" role="radiogroup" aria-label="App color">' + COLORS.map(function (c) {
+        return '<button class="rp label-l' + (c[0] === col ? ' on' : '') + '" role="radio" aria-checked="' + (c[0] === col) + '" data-col="' + c[0] + '"><span class="dotc" style="background:' + c[2] + '">' + (c[0] === col ? ic('check') : '') + '</span>' + c[1] + '</button>'; }).join('') + '</div>' +
+      '<div class="body-s muted" style="padding:16px">This changes Hisaab on this phone only. Overspent amounts and delete buttons stay red.</div>';
+    Array.prototype.forEach.call(el.querySelectorAll('[data-mode]'), function (b) { b.onclick = function () { haptic(); store('theme', b.getAttribute('data-mode') || null); applyTheme(); draw(); }; });
+    Array.prototype.forEach.call(el.querySelectorAll('[data-col]'), function (b) { b.onclick = function () { haptic(); store('color', b.getAttribute('data-col') || null); applyTheme(); draw(); }; });
+  }
+  draw();
 }
 
 window.addEventListener('online', function () { flushQueue(); });
