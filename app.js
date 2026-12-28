@@ -320,10 +320,10 @@ function boot() {
 function showIntro() {
   var slides = [
     { img: null, title: 'Welcome to Hisaab', text: 'Your household expenses, kept simple. Everything you record goes straight into your own Google Sheet.' },
-    { img: 'img/intro-home.jpg', title: 'Your month at a glance', text: 'See what’s in hand, what you’ve spent and your latest entries the moment you open the app.' },
-    { img: 'img/intro-add.jpg', title: 'Add an expense in seconds', text: 'Pick a category, type the amount, add a note. Works offline too and syncs when you’re back online.' },
-    { img: 'img/intro-month.jpg', title: 'Every month, every category', text: 'Browse any month’s daily expenses and category review, start a new month with one tap.' },
-    { img: 'img/intro-share.jpg', title: 'Share with family', text: 'Give your partner or a relative view or edit access. You both see the same expenses on your own phones.' }
+    { img: 'img/welcome-home.jpg', title: 'Your month at a glance', text: 'See what’s in hand, what you’ve spent and your latest entries the moment you open the app.' },
+    { img: 'img/welcome-add.jpg', title: 'Add an expense in seconds', text: 'Pick a category, type the amount, add a note. Works offline too and syncs when you’re back online.' },
+    { img: 'img/welcome-month.jpg', title: 'Every month, every category', text: 'Browse any month’s daily expenses and category review, start a new month with one tap.' },
+    { img: 'img/welcome-share.jpg', title: 'Share with family', text: 'Give your partner or a relative view or edit access. You both see the same expenses on your own phones.' }
   ];
   var el = document.createElement('section'); el.className = 'flow'; el.id = 'intro';
   el.innerHTML = '<div class="intro-top"><button class="textbtn rp label-l" id="introSkip">Skip intro</button></div>' +

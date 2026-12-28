@@ -1,7 +1,7 @@
 /* Hisaab service worker: app shell offline, never caches Google API calls */
-var CACHE = 'hisaab-202612262000';
-var SHELL = ['./', 'index.html', 'app.css?v=202612262000', 'icons.js?v=202612262000', 'countries.js?v=202612262000', 'db.js?v=202612262000', 'insights.js?v=202612262000', 'ask.js?v=202612262000', 'contact.js?v=202612262000', 'app.js?v=202612262000', 'manifest.webmanifest',
-  'icons/icon-192.png', 'icons/icon-512.png', 'img/intro-home.jpg', 'img/intro-add.jpg', 'img/intro-month.jpg', 'img/intro-share.jpg'];
+var CACHE = 'hisaab-202612281430';
+var SHELL = ['./', 'index.html', 'app.css?v=202612281430', 'icons.js?v=202612281430', 'countries.js?v=202612281430', 'db.js?v=202612281430', 'insights.js?v=202612281430', 'ask.js?v=202612281430', 'contact.js?v=202612281430', 'app.js?v=202612281430', 'manifest.webmanifest',
+  'icons/icon-192.png', 'icons/icon-512.png', 'img/welcome-home.jpg', 'img/welcome-add.jpg', 'img/welcome-month.jpg', 'img/welcome-share.jpg'];
 self.addEventListener('install', function (e) { e.waitUntil(caches.open(CACHE).then(function (c) { return c.addAll(SHELL); }).then(function () { return self.skipWaiting(); })); });
 self.addEventListener('activate', function (e) {
   e.waitUntil(caches.keys().then(function (ks) { return Promise.all(ks.filter(function (k) { return k !== CACHE; }).map(function (k) { return caches.delete(k); })); }).then(function () { return self.clients.claim(); }));
