@@ -3,7 +3,7 @@
 'use strict';
 var DB = window.HisaabDB;
 var ICONS = window.HISAAB_ICONS.ui, CAT_ICONS = window.HISAAB_ICONS.cats;
-var APP_VERSION = '2.4';
+var APP_VERSION = '2.5';
 var CO = window.HisaabCountries;
 var MONTHS = DB.MONTHS;
 
@@ -97,7 +97,7 @@ var S = {
   activeId: store('active'),
   t: null, months: {}, cats: [],          // for the active sheet
   loading: false, error: null, sort: store('sort') || 'sheet',
-  requests: [], suggestions: null
+  requests: [], locked: null, invite: null   // locked: the open sheet, when Google says Hisaab may not read it
 };
 var queue = store('queue') || [];          // {id, sheetId, tab, tabId, category, amount, comment, date}
 var recent = [];
@@ -298,15 +298,20 @@ function hideSplash() {
   var left = Math.max(0, 1100 - (Date.now() - splashShownAt));
   return wait(left).then(function () { $('splash').classList.add('gone'); });
 }
+var chosen = null;                         // {pick, picked} right after Google's file chooser
 function boot() {
   applyTheme();
   var r = DB.handleRedirect();
+  var inv = /[?&]sheet=([A-Za-z0-9_-]{20,})/.exec(location.search);   // a link sent by someone who shared their sheet
+  if (inv) { store('invite', inv[1]); history.replaceState(null, '', location.pathname); }
   var auth = DB.getAuth();
+  if (r && r.pick) { chosen = { pick: r.pick, picked: r.picked || [] }; if (r.error && DB.tokenValid()) r = null; }
+  if (auth && auth.token && DB.broadToken()) { auth.exp = 0; DB.setAuth(auth); store('narrowing', true); } // signed in before 2.5: ask again, for less
   if (r && r.error) {
     var silentFail = /interaction_required|login_required|consent_required|account_selection_required/.test(r.error);
-    hideSplash(); showLogin(silentFail ? '' : 'Sign-in was cancelled or failed (' + r.error + ').'); return;
+    hideSplash(); showLogin(!silentFail ? 'Sign-in was cancelled or failed (' + r.error + ').' : store('narrowing') ? 'Hisaab now asks Google for less: only the sheets you use with it, not your whole Drive. Please sign in once more.' : ''); return;
   }
-  if (r && r.ok) { store('silentAt', null); if (r.missingScopes.length) { hideSplash(); showLogin('Hisaab needs access to Google Sheets and Drive to keep your expenses. Please allow both.', true); return; } }
+  if (r && r.ok) { store('silentAt', null); store('narrowing', null); if (r.missingScopes.length) { hideSplash(); showLogin('Hisaab needs your permission to keep its own sheet in your Google Drive. Please allow it.', true); return; } }
   if (!store('introDone') && !(auth && auth.token)) { hideSplash(); showIntro(); return; }
   if (!auth || !auth.token) { hideSplash(); showLogin(); return; }
   if (!DB.tokenValid()) {
@@ -351,8 +356,8 @@ function showLogin(msg, consent) {
   el.innerHTML = '<div class="login"><div class="logo">' + LOGO + '</div><h1>Hisaab</h1>' +
     '<p>Sign in with Google. Hisaab keeps your expenses in a Google Sheet in <b>your own</b> Google Drive — only you and the people you share with can see it.</p>' +
     '<button class="gbtn rp" id="gSignIn">' + GOOGLE_G + 'Continue with Google</button>' +
-    (msg ? '<div class="err">' + esc(msg) + '</div>' : '') +
-    '<div class="fine">Google may show “Google hasn’t verified this app”. Hisaab is a personal app, so tap <b>Advanced → Go to Hisaab</b>, then allow access to Sheets and Drive.<br><br><a href="privacy.html" style="color:inherit">Privacy</a></div></div>';
+    (msg ? '<div class="err"' + (/asks Google for less/.test(msg) ? ' style="color:inherit"' : '') + '>' + esc(msg) + '</div>' : '') +
+    '<div class="fine">Google may show “Google hasn’t verified this app”. Hisaab is a personal app, so tap <b>Advanced → Go to Hisaab</b>. Hisaab can only open the sheets it makes or you choose for it, never the rest of your Drive.<br><br><a href="privacy.html" style="color:inherit">Privacy</a></div></div>';
   document.body.appendChild(el);
   $('gSignIn').onclick = function () { haptic(); DB.login({ consent: !!consent }); };
 }
@@ -364,7 +369,7 @@ function startApp(offline) {
   hideSplash();
   renderHome();
   if (offline) { S.error = 'You’re offline — showing saved data.'; renderHome(); return; }
-  var who = a.email ? Promise.resolve(S.user) : guard(DB.me());
+  var who = a.check ? guard(DB.who()).then(checkAccount) : a.email ? Promise.resolve(S.user) : guard(DB.me());
   who.then(function (u) {
     S.user = u;
     if (S.activeId) return null;
@@ -373,10 +378,80 @@ function startApp(offline) {
     });
   }).then(function () {
     renderHome();
-    if (S.activeId) loadActive(); else { useCurrency(); renderHome(); loadSuggestions(); if (!store('country')) askCountry(); }
+    if (S.activeId) loadActive(); else { useCurrency(); renderHome(); if (!store('country') && !store('invite') && !chosen) askCountry(); }
+    if (chosen) afterChoosing(); else if (store('invite')) openInvite(store('invite'));
     checkRequests();
     refreshOwnerInfo();
-  }).catch(function (e) { if (!e.auth) { S.error = e.message; renderHome(); } });
+  }).catch(function (e) { if (!e.auth && !e.other) { S.error = e.message; renderHome(); } });
+}
+/** The chooser lets people switch Google accounts. Nothing may be read or sent with a different one. */
+function checkAccount(u) {
+  var a = DB.getAuth() || {};
+  if (a.email && String(u.email).toLowerCase() !== String(a.email).toLowerCase()) {
+    a.token = null; a.check = null; DB.setAuth(a);
+    showLogin('That was ' + u.email + '. Hisaab on this phone uses ' + a.email + '. Please sign in with that account.');
+    var e = new Error('Other account'); e.other = true; throw e;
+  }
+  if (!a.email) { a.email = u.email; a.name = u.name; a.picture = u.picture; }
+  a.check = null; DB.setAuth(a);
+  return { email: a.email, name: a.name, picture: a.picture };
+}
+
+/* ---- sheets from outside Hisaab: Google's chooser, and links from people who share ---- */
+function choose(why, id) {
+  if (!navigator.onLine) { snack('You’re offline. Try again when you’re connected.'); return; }
+  haptic(); DB.pickSheet({ why: why, id: id || null });
+}
+function afterChoosing() {
+  var c = chosen, id = c.picked[0]; chosen = null;
+  if (!id) { snack('No sheet was chosen'); if (c.pick.why === 'shared' && c.pick.id) openInvite(c.pick.id); return; }
+  if (c.pick.why === 'locked' && id !== c.pick.id) {
+    var w = S.sheets.filter(function (s) { return s.id === c.pick.id; })[0];
+    snack('That’s a different sheet. Please choose “' + (w ? w.name : 'your expenses sheet') + '”.'); return;
+  }
+  guard(DB.fileInfo(id)).then(openFile).catch(function (e) {
+    if (e.auth) return;
+    snack(e.status === 404 || e.status === 403 ? 'Google didn’t give Hisaab that sheet. Please choose it with ' + (S.user.email || 'this account') + '.' : 'Couldn’t open it: ' + e.message);
+  });
+}
+/** Opens a sheet Hisaab may read: the user's own, or one shared with them. */
+function openFile(f) {
+  var mine = (f.owners || []).some(function (o) { return o.me; }), known = S.sheets.some(function (s) { return s.id === f.id; });
+  if (store('invite') === f.id) store('invite', null);
+  if (S.invite === f.id) S.invite = null;
+  if (known) { if (f.id === S.activeId) return loadActive(); switchSheet(f.id); return; }
+  if (mine) {
+    var own = S.sheets.filter(function (s) { return s.role === 'owner'; })[0];
+    if (own) { renderHome(); snack('“' + f.name + '” is your own sheet, and you already use “' + own.name + '”.'); return; }
+    return connectSheet(f.id);
+  }
+  return guard(DB.tabs(f.id)).then(function (t) {
+    if (!t.months.length && !t.meta.sheets.some(function (s) { return s.properties.title === '_Hisaab'; })) { renderHome(); snack('“' + f.name + '” isn’t a Hisaab expenses sheet.'); return; }
+    addSheetFromFile(f, f.capabilities && f.capabilities.canEdit ? 'edit' : 'view'); switchSheet(f.id); checkRequests();
+  });
+}
+function openInvite(id) {
+  if (S.sheets.some(function (s) { return s.id === id; })) { store('invite', null); switchSheet(id); return; }
+  guard(DB.fileInfo(id)).then(openFile).catch(function (e) { if (e.status === 404 || e.status === 403) { S.invite = id; renderHome(); } });
+}
+/** The card on Home that sends people to Google's chooser, when one is needed. */
+function chooseCard(a) {
+  var card = function (icon, title, text, btns) { return '<div class="suggest" style="margin:0 16px 12px"><div class="row" style="align-items:flex-start">' + ic(icon) + '<div class="txt" style="flex:1"><div class="title-s">' + title + '</div><div class="body-m muted" style="margin-top:4px">' + text + '</div></div></div><div class="actions-row" style="padding:12px 0 0">' + btns + '</div></div>'; };
+  if (a && S.locked === a.id) return card('lock', 'Confirm ' + (a.role === 'owner' ? 'your' : esc(firstName(a.ownerName)) + '’s') + ' expenses sheet',
+    'Hisaab now opens only the Google Sheets you choose for it. Choose “' + esc(a.name) + '” once and everything continues as before.' + (a.role === 'owner' ? '' : ' If it isn’t in the list, ' + esc(firstName(a.ownerName)) + ' may have stopped sharing it.'),
+    '<button class="btn filled rp" id="lockChoose">' + ic('sheet') + 'Choose sheet</button><button class="textbtn rp label-l" id="lockRemove">Remove</button>');
+  if (S.invite) return card('users', 'Someone shared their expenses with you', 'Google will show you the sheet. Select it once to let Hisaab open it.',
+    '<button class="btn filled rp" id="invChoose">' + ic('sheet') + 'Open shared sheet</button><button class="textbtn rp label-l" id="invDrop">Not now</button>');
+  if (!a && S.user && S.user.email) return card('sheet', 'Already have an expenses sheet?', 'If you’ve used Hisaab before or keep your expenses in Google Sheets, choose that sheet. Otherwise create your first month below.',
+    '<button class="btn tonal rp" id="ownChoose">' + ic('link') + 'Choose from Google Drive</button>');
+  return '';
+}
+function dropLocked() {
+  var a = active(); if (!a) return;
+  var n = queue.filter(function (q) { return q.sheetId === a.id; }).length;
+  dialog('Remove this sheet?', '“' + esc(a.name) + '” is removed from this phone. The sheet itself stays in Google Drive.' + (n ? '<br><br><b>' + n + ' unsynced entr' + (n > 1 ? 'ies' : 'y') + ' for it will be lost.</b>' : ''), [{ label: 'Cancel' }, { label: 'Remove', danger: true, run: function () {
+    queue = queue.filter(function (q) { return q.sheetId !== a.id; }); store('queue', queue); S.locked = null; removeSheet(a.id);
+  } }]);
 }
 function addSheetFromFile(f, role) {
   var o = (f.owners || [])[0] || {};
@@ -392,9 +467,11 @@ function refreshOwnerInfo() {
     var role = (f.owners || []).some(function (o) { return o.me; }) ? 'owner' : (f.capabilities && f.capabilities.canEdit ? 'edit' : 'view');
     addSheetFromFile(f, role); renderHome();
   }).catch(function (e) {
-    if (e.status === 404 || e.status === 403) { snack('You no longer have access to “' + a.name + '”.'); removeSheet(a.id); }
+    if (e.status === 404 || e.status === 403) lockSheet(a.id);
   });
 }
+/** Google answers "not found" both for a sheet that isn't shared any more and for one not chosen yet, so nothing on the phone is thrown away. */
+function lockSheet(id) { if (id !== S.activeId || S.locked === id) return; S.locked = id; S.error = null; S.loading = false; renderHome(); }
 function removeSheet(id) {
   S.sheets = S.sheets.filter(function (s) { return s.id !== id; });
   store('cache.' + id, null);
@@ -425,7 +502,7 @@ function loadActive() {
   S.loading = true; S.error = null; renderHome();
   return guard(DB.tabs(id)).then(function (t) {
     if (seq !== loadSeq || id !== S.activeId) return;
-    S.t = t;
+    S.t = t; S.locked = null;
     var cur = tabInfo(t.current);
     return Promise.all([
       cur ? guard(DB.month(id, cur)).then(acceptMonth) : null,
@@ -437,7 +514,8 @@ function loadActive() {
     flushQueue(); cleanTrash(); settleCountry();
   }).catch(function (e) {
     if (seq !== loadSeq) return;
-    S.loading = false; if (!e.auth) S.error = e.message; renderHome();
+    S.loading = false; if (e.status === 404 || e.status === 403) { lockSheet(id); renderHome(); return; }
+    if (!e.auth) S.error = e.message; renderHome();
   });
 }
 var monthLoads = {};
@@ -448,10 +526,6 @@ function loadMonth(name) {
   var p = guard(DB.month(id, info)).then(function (d) { delete monthLoads[k]; if (id !== S.activeId) return; acceptMonth(d); saveCache(); refreshOpenMonth(name); if (name === currentName()) renderHome(); })
     .catch(function (e) { delete monthLoads[k]; refreshOpenMonth(name, e.auth ? null : e.message); });
   monthLoads[k] = p; return p;
-}
-function loadSuggestions() {
-  if (S.suggestions) return;
-  guard(DB.suggestExisting()).then(function (f) { S.suggestions = f; renderHome(); }).catch(function () { S.suggestions = []; });
 }
 function checkRequests() {
   return guard(DB.sharedWithMe()).then(function (files) {
@@ -499,7 +573,7 @@ function sendOne(sid, item) {
   return navigator.locks && navigator.locks.request ? navigator.locks.request('hisaab-send', go) : Promise.resolve().then(go);
 }
 function flushQueue(manual) {
-  if (flushing || !S.t) return Promise.resolve();
+  if (flushing || !S.t || S.locked === S.activeId) return Promise.resolve();
   queue = store('queue') || [];
   var lost = placeQueue();
   var mine = queue.filter(function (q) { return q.sheetId === S.activeId && lost.indexOf(q) < 0; });
@@ -585,6 +659,8 @@ function renderHome() {
   var hr = new Date().getHours(), html = '';
   html += '<div class="greet"><div class="body-l muted">' + (hr < 12 ? 'Good morning' : hr < 17 ? 'Good afternoon' : 'Good evening') + (S.user && S.user.name ? ', ' + esc(firstName(S.user.name)) : '') + '</div></div>';
   html += ownerLine();
+  html += chooseCard(a);
+  if (a && S.locked === a.id && (!S.t || a.role !== 'owner')) { /* someone else's expenses stay hidden until Google confirms access */ body.innerHTML = html; bindHome(); return; }
   if (S.error) html += '<div class="banner err" style="margin-top:0;margin-bottom:12px">' + ic('cloudOff') + '<div class="body-m">' + esc(S.error) + '</div><button class="textbtn rp" id="retryBtn" style="color:inherit">Retry</button></div>';
   var lost = placeQueue(), pend = queue.filter(function (q) { return q.sheetId === S.activeId && lost.indexOf(q) < 0; }).length;
   if (lost.length) html += '<div class="banner err" style="margin-top:0;margin-bottom:12px">' + ic('info') + '<div class="body-m">' + (lost.length > 1 ? lost.length + ' entries aren’t saved in your sheet, because their month was removed' : '1 entry isn’t saved in your sheet, because its month was removed') + '</div><button class="textbtn rp" id="lostBtn" style="color:inherit">Fix</button></div>';
@@ -614,11 +690,6 @@ function renderHome() {
   var next = suggestNewMonth();
   if (hasMonth && canEdit() && next.key > ((tabInfo(cur) || {}).key || 0) && next.key <= nowKey()) {
     html += '<div class="banner" style="margin-top:12px">' + ic('info') + '<div class="body-m">It’s ' + MONTHS[nowKey() % 100 - 1] + ' — entries still go to ' + esc(cur) + ' until you create ' + esc(keyName(next.key)) + '.</div></div>';
-  }
-  if (!a && S.suggestions && S.suggestions.length) {
-    var sg = S.suggestions[0];
-    html += '<div class="suggest"><div class="row">' + ic('sheet') + '<div class="txt" style="flex:1"><div class="title-s">Already tracking expenses in Google Sheets?</div><div class="body-m muted">We found “' + esc(sg.name) + '” in your Drive.</div></div></div>' +
-      '<div class="actions-row" style="padding:12px 0 0"><button class="btn tonal rp" id="useSuggest">' + ic('link') + 'Use this sheet</button></div></div>';
   }
   var addOk = hasMonth && canEdit(), createOk = !a || canEdit();
   html += '<div class="actionlist">' +
@@ -664,7 +735,11 @@ function bindHome() {
   if ((t = $('seeAll'))) t.onclick = function () { openMonth(cur, 'daily'); };
   if ((t = $('retryBtn'))) t.onclick = function () { S.activeId ? loadActive() : startApp(); };
   if ((t = $('syncBtn'))) t.onclick = function () { flushQueue(true); };
-  if ((t = $('useSuggest'))) t.onclick = function () { connectSheet(S.suggestions[0].id); };
+  if ((t = $('lockChoose'))) t.onclick = function () { choose('locked', S.activeId); };
+  if ((t = $('lockRemove'))) t.onclick = dropLocked;
+  if ((t = $('invChoose'))) t.onclick = function () { choose('shared', S.invite); };
+  if ((t = $('invDrop'))) t.onclick = function () { S.invite = null; store('invite', null); renderHome(); };
+  if ((t = $('ownChoose'))) t.onclick = function () { choose('connect'); };
   if ((t = $('ownerLine'))) t.onclick = openDrawer;
 }
 /** How many recent entries Home lists. Remembered on this phone. */
@@ -738,7 +813,7 @@ function openDrawer() {
     dialog('Sign out?', 'Expenses already synced stay in your Google Sheet.' + (queue.length ? '<br><br><b>' + queue.length + ' unsynced entr' + (queue.length > 1 ? 'ies' : 'y') + ' on this phone will be lost.</b>' : ''),
       [{ label: 'Cancel' }, { label: 'Sign out', danger: true, run: function () {
         DB.logout();
-        ['sheets', 'active', 'queue', 'seenRequests', 'silentAt', 'country'].forEach(function (k) { store(k, null); });
+        ['sheets', 'active', 'queue', 'seenRequests', 'silentAt', 'country', 'invite', 'narrowing'].forEach(function (k) { store(k, null); });
         S.sheets.forEach(function (s) { store('cache.' + s.id, null); });
         location.reload();
       } }]);
@@ -773,8 +848,7 @@ function askAccess(email) {
   dialog('Choose access', body(), [{ label: 'Cancel' }, { label: 'Share', keep: true, run: function () {
     var btn = $('overlay').querySelector('[data-a="1"]'); btn.disabled = true; btn.textContent = 'Sharing…';
     guard(DB.share(S.activeId, email, role, S.user && S.user.name)).then(function () {
-      closeOverlay(); haptic();
-      snack('Shared with ' + email + ' (' + (role === 'edit' ? 'can edit' : 'view only') + '). They’ll see it under Sharing requests.');
+      haptic(); sharedDialog(S.activeId, email, role);
     }).catch(function (e) { closeOverlay(); if (!e.auth) snack('Couldn’t share: ' + e.message); });
   } }], { list: true, noPad: true });
   function bind() {
@@ -783,6 +857,16 @@ function askAccess(email) {
     });
   }
   bind();
+}
+
+/** The other person opens the sheet through a link, because Hisaab can't look through their Drive for it. */
+function sharedDialog(id, email, role) {
+  var link = DB.shareLink(id), text = ((S.user && S.user.name) || 'I') + ' shared household expenses with you on Hisaab. Open this link and sign in with ' + email + ':';
+  dialog('Shared with ' + email, 'They ' + (role === 'edit' ? 'can edit' : 'can only view') + '. Send them this link to open it. Google has emailed it to them too.', [{ label: 'Done' }, { label: navigator.share ? 'Send link' : 'Copy link', run: function () {
+    if (navigator.share) { navigator.share({ title: 'Hisaab', text: text, url: link }).catch(function () {}); return; }
+    var ok = function () { snack('Link copied'); }, no = function () { dialog('Copy this link', '<span style="word-break:break-all;user-select:all">' + esc(link) + '</span>', [{ label: 'Done' }]); };
+    if (navigator.clipboard) navigator.clipboard.writeText(text + ' ' + link).then(ok, no); else no();
+  } }]);
 }
 
 /* ================= SHARING REQUESTS ================= */
@@ -796,8 +880,10 @@ function openRequests() {
 }
 function renderRequests(el) {
   var body = el.querySelector('[data-body]'); if (!body) return;
+  var findBtn = '<div style="padding:8px 16px 24px;text-align:center"><button class="btn tonal rp" data-find>' + ic('search') + 'Find a shared sheet</button><div class="body-s muted" style="margin-top:10px">Google will show your sheets. Select the one that was shared with you.</div></div>';
+  var bindFind = function () { body.querySelector('[data-find]').onclick = function () { choose('shared'); }; };
   if (S.reqError && !S.requests.length) { body.innerHTML = '<div class="empty">' + ic('cloudOff') + '<div class="title-m" style="color:var(--on-surface)">Couldn’t check sharing requests</div><div class="body-m" style="margin-top:6px">' + esc(S.reqError) + '</div></div>'; return; }
-  if (!S.requests.length) { body.innerHTML = '<div class="empty">' + ic('inbox') + '<div class="title-m" style="color:var(--on-surface)">No sharing requests</div><div class="body-m" style="margin-top:6px">When someone shares their expenses with ' + esc((S.user && S.user.email) || 'you') + ', it shows up here.</div></div>'; return; }
+  if (!S.requests.length) { body.innerHTML = '<div class="empty">' + ic('inbox') + '<div class="title-m" style="color:var(--on-surface)">No sharing requests</div><div class="body-m" style="margin-top:6px">Did someone share their expenses with ' + esc((S.user && S.user.email) || 'you') + '? Open the link they sent you, or find the sheet here.</div></div>' + findBtn; bindFind(); return; }
   body.innerHTML = S.requests.map(function (f, i) {
     var o = (f.owners || [])[0] || {}, by = f.sharingUser || o;
     var opened = S.sheets.some(function (s) { return s.id === f.id; }), isActive = f.id === S.activeId;
@@ -807,7 +893,8 @@ function renderRequests(el) {
       '<div class="body-s muted" style="margin-top:2px">' + esc(o.emailAddress || '') + (f.sharedWithMeTime ? ' · ' + esc(new Date(f.sharedWithMeTime).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })) : '') + '</div>' +
       '<div style="margin-top:8px"><span class="rolechip' + (can ? '' : ' view') + '">' + ic(can ? 'edit' : 'eye') + (can ? 'Edit access' : 'Read only') + '</span></div>' +
       '<div class="acts"><button class="btn ' + (isActive ? 'outlined' : 'filled') + ' rp" data-open="' + i + '"' + (isActive ? ' disabled' : '') + '>' + (isActive ? 'Showing now' : opened ? 'Switch to it' : 'Open on home') + '</button></div></div></div>';
-  }).join('');
+  }).join('') + findBtn;
+  bindFind();
   Array.prototype.forEach.call(body.querySelectorAll('[data-open]'), function (b) {
     b.onclick = function () {
       var f = S.requests[+b.getAttribute('data-open')];
@@ -819,15 +906,7 @@ function renderRequests(el) {
 
 /* ================= CONNECT EXISTING SHEET ================= */
 function openConnect() {
-  dialog('Connect a sheet', '<div class="body-m" style="margin-bottom:16px">Paste the link of a Google Sheet you own that has month tabs (DATE · Category · Expense · Comments).</div>' +
-    '<div class="field" id="cnWrap"><input id="cnUrl" autocomplete="off" autocapitalize="off"><label>Sheet link</label><div class="support" id="cnErr"></div></div>',
-    [{ label: 'Cancel' }, { label: 'Connect', keep: true, run: function () {
-      var m = /\/d\/([A-Za-z0-9_-]{20,})/.exec($('cnUrl').value) || /^([A-Za-z0-9_-]{25,})$/.exec($('cnUrl').value.trim());
-      if (!m) { $('cnWrap').classList.add('err'); $('cnErr').textContent = 'That doesn’t look like a Google Sheets link'; return; }
-      closeOverlay(); connectSheet(m[1]);
-    } }]);
-  var i = $('cnUrl'); i.oninput = function () { i.parentNode.classList.toggle('filled', !!i.value); };
-  setTimeout(function () { i.focus(); }, 80);
+  dialog('Connect a sheet', 'Google will show your sheets. Select one you own that has month tabs (DATE · Category · Expense · Comments).', [{ label: 'Cancel' }, { label: 'Choose sheet', run: function () { choose('connect'); } }]);
 }
 function connectSheet(id) {
   snack('Connecting your sheet…');

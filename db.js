@@ -21,7 +21,7 @@ var ICON_GUESS = [
 function guessIcon(name) { for (var i = 0; i < ICON_GUESS.length; i++) if (ICON_GUESS[i][0].test(name)) return ICON_GUESS[i][1]; return 'tag'; }
 
 /* ================= auth ================= */
-var AUTH_KEY = 'hisaab.auth';
+var AUTH_KEY = 'hisaab.auth', PICK_KEY = 'hisaab.pick', FILE_SCOPE = 'https://www.googleapis.com/auth/drive.file';
 function getAuth() { try { return JSON.parse(localStorage.getItem(AUTH_KEY) || 'null'); } catch (e) { return null; } }
 function setAuth(a) { try { if (a) localStorage.setItem(AUTH_KEY, JSON.stringify(a)); else localStorage.removeItem(AUTH_KEY); } catch (e) {} }
 function tokenValid() { var a = getAuth(); return !!(a && a.token && a.exp > Date.now() + 60000); }
@@ -31,24 +31,46 @@ function login(opts) {
   var state = Math.random().toString(36).slice(2);
   try { sessionStorage.setItem('hisaab.oauthState', state); localStorage.setItem('hisaab.oauthState', state); } catch (e) {}
   var a = getAuth() || {};
+  // No include_granted_scopes: older versions asked for all of Drive, and that must not come back with a new sign-in.
   var p = {
     client_id: CFG.clientId, redirect_uri: CFG.redirectUri, response_type: 'token',
-    scope: CFG.scopes.join(' '), include_granted_scopes: 'true', state: state
+    scope: CFG.scopes.join(' '), state: state
   };
-  if (opts.silent) { p.prompt = 'none'; if (a.email) p.login_hint = a.email; }
+  try { if (opts.pick) localStorage.setItem(PICK_KEY, JSON.stringify(opts.pick)); else localStorage.removeItem(PICK_KEY); } catch (e) {}
+  if (opts.pick) { // Google's own file chooser, shown inside its consent page. It allows this one permission and nothing beside it.
+    p.scope = FILE_SCOPE; p.prompt = 'consent'; p.trigger_onepick = 'true'; p.mimetypes = 'application/vnd.google-apps.spreadsheet';
+    if (opts.pick.id) p.file_ids = opts.pick.id;
+    if (a.email) p.login_hint = a.email;
+  } else if (opts.silent) { p.prompt = 'none'; if (a.email) p.login_hint = a.email; }
   else p.prompt = opts.consent ? 'consent select_account' : 'select_account';
   var q = Object.keys(p).map(function (k) { return k + '=' + encodeURIComponent(p[k]); }).join('&');
   location.assign('https://accounts.google.com/o/oauth2/v2/auth?' + q);
 }
-/** Call once on page load. Returns {ok} | {error} | null (no oauth response in URL). */
+/** Sends the user to Google to choose a sheet. pick = {why: 'connect' | 'shared' | 'locked', id: only this file (optional)} */
+function pickSheet(pick) { login({ pick: pick }); }
+/** True for a sign-in from before 2.5, which could reach every file in Drive. */
+function broadToken() { var a = getAuth(); return !!(a && (a.scopes || []).some(function (s) { return /auth\/(drive|spreadsheets)$/.test(s); })); }
+/** Call once on page load. Returns {ok} | {error} | null (no oauth response in URL). After the chooser also {pick, picked: [ids]}. */
 function handleRedirect() {
-  if (!location.hash || location.hash.length < 2) return null;
-  var h = {}; location.hash.slice(1).split('&').forEach(function (kv) { var i = kv.indexOf('='); if (i > 0) h[decodeURIComponent(kv.slice(0, i))] = decodeURIComponent(kv.slice(i + 1).replace(/\+/g, ' ')); });
-  if (!h.access_token && !h.error) return null;
-  history.replaceState(null, '', location.pathname + location.search);
+  // The chooser may answer after "?" or after "#".
+  var raw = [location.hash.slice(1), location.search.slice(1)].filter(function (s) { return /(^|&)(access_token|error|picked_file_ids|code)=/.test(s) && /(^|&)state=/.test(s); }).join('&');
+  if (!raw) return null;
+  var h = {}; raw.split('&').forEach(function (kv) { var i = kv.indexOf('='); if (i > 0) h[decodeURIComponent(kv.slice(0, i))] = decodeURIComponent(kv.slice(i + 1).replace(/\+/g, ' ')); });
+  history.replaceState(null, '', location.pathname);
+  var pick = null; try { pick = JSON.parse(localStorage.getItem(PICK_KEY) || 'null'); localStorage.removeItem(PICK_KEY); } catch (e) {}
   var saved = null; try { saved = localStorage.getItem('hisaab.oauthState'); } catch (e) {}
   if (h.state && saved && h.state !== saved) return { error: 'state_mismatch' };
-  if (h.error) return { error: h.error };
+  if (h.error) return { error: h.error, pick: pick };
+  if (pick) {
+    var ids = (h.picked_file_ids || '').split(',').filter(Boolean);
+    // The choice belongs to the Google account, not to this token: a sign-in that still works is kept.
+    if (!(tokenValid() && !broadToken()) && h.access_token) {
+      var b = getAuth() || {};
+      b.token = h.access_token; b.exp = Date.now() + (Number(h.expires_in) || 3600) * 1000; b.scopes = [FILE_SCOPE]; b.check = 1; setAuth(b);
+    }
+    return { ok: true, missingScopes: [], pick: pick, picked: ids };
+  }
+  if (!h.access_token) return { error: 'no_token' };
   var granted = (h.scope || '').split(' ');
   var a = getAuth() || {};
   a.token = h.access_token; a.exp = Date.now() + (Number(h.expires_in) || 3600) * 1000; a.scopes = granted;
@@ -56,11 +78,8 @@ function handleRedirect() {
   var missing = CFG.scopes.filter(function (s) { return /googleapis/.test(s) && granted.indexOf(s) < 0; });
   return { ok: true, missingScopes: missing };
 }
-function logout() {
-  var a = getAuth();
-  if (a && a.token) { try { fetch('https://oauth2.googleapis.com/revoke?token=' + encodeURIComponent(a.token), { method: 'POST' }); } catch (e) {} }
-  setAuth(null);
-}
+/** Forgets the sign-in on this phone. Revoking it would also undo the choice of sheets, for all of the user's phones. */
+function logout() { setAuth(null); }
 
 /* ================= HTTP ================= */
 function AuthError(msg) { var e = new Error(msg || 'Signed out'); e.auth = true; return e; }
@@ -134,21 +153,23 @@ function me() {
     return { email: u.email, name: u.name || u.email, picture: u.picture };
   });
 }
+/** Whose sign-in this is, asked in the one way that also works with the chooser's token. */
+function who() {
+  return api('GET', 'https://www.googleapis.com/drive/v3/about?' + qs({ fields: 'user(displayName,emailAddress,photoLink)' })).then(function (r) {
+    var u = r.user || {}; return { email: u.emailAddress, name: u.displayName || u.emailAddress, picture: u.photoLink };
+  });
+}
 var FILE_FIELDS = 'id,name,owners(displayName,emailAddress,photoLink,me),capabilities(canEdit,canShare),sharingUser(displayName,emailAddress),sharedWithMeTime,modifiedTime,appProperties';
 function findOwnSheet() {
   var q = "appProperties has { key='hisaab' and value='sheet' } and 'me' in owners and trashed=false";
   return api('GET', DRIVE + '?' + qs({ q: q, fields: 'files(' + FILE_FIELDS + ')', pageSize: 10, orderBy: 'modifiedTime desc' }))
     .then(function (r) { return (r.files || [])[0] || null; });
 }
-function suggestExisting() {
-  var q = "mimeType='application/vnd.google-apps.spreadsheet' and 'me' in owners and trashed=false and (name contains 'Expense' or name contains 'Expenses' or name contains 'Hisaab' or name contains 'Budget' or name contains 'Kharch')";
-  return api('GET', DRIVE + '?' + qs({ q: q, fields: 'files(id,name,modifiedTime)', pageSize: 10, orderBy: 'modifiedTime desc' }))
-    .then(function (r) { return (r.files || []).filter(function (f) { return !/^(BACKUP|Copy of)|\(Responses\)/i.test(f.name); }); });
-}
 function fileInfo(id) { return api('GET', DRIVE + '/' + id + '?' + qs({ fields: FILE_FIELDS, supportsAllDrives: true })); }
 function markSheet(id) {
   return api('PATCH', DRIVE + '/' + id + '?' + qs({ fields: 'id' }), { appProperties: { hisaab: 'sheet' }, description: 'Expenses sheet used by the Hisaab app (hisaab-app-sheet).' });
 }
+/** Shared sheets this user has already opened with Hisaab, on any phone. Google shows the app no others. */
 function sharedWithMe() {
   // Two simple queries (Drive can't sort fullText queries), merged and sorted here.
   var base = "sharedWithMe = true and trashed = false and mimeType = 'application/vnd.google-apps.spreadsheet'";
@@ -162,10 +183,11 @@ function sharedWithMe() {
     return out;
   });
 }
+function shareLink(id) { return CFG.redirectUri + '?sheet=' + id; }
 function share(id, email, role, fromName) {
   return api('POST', DRIVE + '/' + id + '/permissions?' + qs({
     sendNotificationEmail: true,
-    emailMessage: (fromName || 'Someone') + ' shared their expenses with you on Hisaab. Open the Hisaab app → menu → Sharing requests to see them.'
+    emailMessage: (fromName || 'Someone') + ' shared their expenses with you on Hisaab. Open this link and sign in with ' + email + ' to see them: ' + shareLink(id)
   }), { type: 'user', role: role === 'edit' ? 'writer' : 'reader', emailAddress: email });
 }
 function listPermissions(id) {
@@ -897,7 +919,7 @@ function updateCategoryIcon(id, t, name, icon, user) {
 window.HisaabDB = {
   MONTHS: MONTHS, DEFAULT_CATEGORIES: DEFAULT_CATEGORIES, guessIcon: guessIcon, monthKey: monthKey, monthName: monthName,
   login: login, handleRedirect: handleRedirect, logout: logout, getAuth: getAuth, tokenValid: tokenValid, me: me,
-  findOwnSheet: findOwnSheet, suggestExisting: suggestExisting, fileInfo: fileInfo, markSheet: markSheet, sharedWithMe: sharedWithMe,
+  pickSheet: pickSheet, broadToken: broadToken, who: who, setAuth: setAuth, findOwnSheet: findOwnSheet, shareLink: shareLink, fileInfo: fileInfo, markSheet: markSheet, sharedWithMe: sharedWithMe,
   share: share, listPermissions: listPermissions, removePermission: removePermission,
   tabs: tabs, month: month, allEntries: allEntries, addEntry: addEntry, deleteEntry: deleteEntry, trashEntry: trashEntry, listTrash: listTrash, deleteTrash: deleteTrash, restoreTrash: restoreTrash, updateEntry: updateEntry, moveEntry: moveEntry, setIncome: setIncome, addOtherIncome: addOtherIncome, removeOtherIncome: removeOtherIncome,
   createSpreadsheet: createSpreadsheet, createMonth: createMonth, ensureSettings: ensureSettings,
