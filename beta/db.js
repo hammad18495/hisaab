@@ -184,11 +184,13 @@ function sharedWithMe() {
   });
 }
 function shareLink(id) { return CFG.redirectUri + '?sheet=' + id; }
+/** Google's own email is left out: its "Open" button leads to the spreadsheet instead of Hisaab. People get the Hisaab link from the owner. */
 function share(id, email, role, fromName) {
-  return api('POST', DRIVE + '/' + id + '/permissions?' + qs({
-    sendNotificationEmail: true,
-    emailMessage: (fromName || 'Someone') + ' shared their expenses with you on Hisaab. Open this link and sign in with ' + email + ' to see them: ' + shareLink(id)
-  }), { type: 'user', role: role === 'edit' ? 'writer' : 'reader', emailAddress: email });
+  var add = function (q) { return api('POST', DRIVE + '/' + id + '/permissions?' + qs(q), { type: 'user', role: role === 'edit' ? 'writer' : 'reader', emailAddress: email }); };
+  return add({ sendNotificationEmail: false }).catch(function (e) {
+    if (e.status !== 400) throw e;   // an address without a Google account: Google only accepts it with an email
+    return add({ sendNotificationEmail: true, emailMessage: (fromName || 'Someone') + ' shared their expenses with you on Hisaab. Don’t use the Open button below. Copy this link into your browser and sign in with ' + email + ': ' + shareLink(id) });
+  });
 }
 function listPermissions(id) {
   return api('GET', DRIVE + '/' + id + '/permissions?' + qs({ fields: 'permissions(id,emailAddress,displayName,role,type)' })).then(function (r) { return r.permissions || []; });
