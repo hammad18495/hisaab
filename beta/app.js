@@ -786,7 +786,7 @@ function openDrawer() {
     (!a || isOwner() ? '<button class="ditem rp" id="dCountry">' + ic('globe') + '<span class="lbl">Country and currency<span class="sub">' + esc((CUR.rec && (CO.find(CUR.rec.country) || [])[1] ? CO.find(CUR.rec.country)[1] + ' · ' : '') + CUR.name) + '</span></span></button>' : '') +
     (a ? '<button class="ditem rp" id="dTrash">' + ic('del') + '<span class="lbl">Trash<span class="sub">Deleted entries from the last 30 days</span></span></button>' : '') +
     '<button class="ditem rp" id="dShare"' + (a && isOwner() ? '' : ' disabled style="opacity:.45"') + '>' + ic('share') + '<span class="lbl">Share your expenses<span class="sub">' + (a && isOwner() ? 'With a friend or relative' : a ? 'Only the owner can share' : 'Create your first month first') + '</span></span></button>' +
-    '<button class="ditem rp" id="dRequests">' + ic('inbox') + '<span class="lbl">Sharing requests</span>' + (n ? '<span class="count">' + n + '</span>' : '') + '</button>' +
+    '<button class="ditem rp" id="dRequests">' + ic('inbox') + '<span class="lbl">Shared with me</span>' + (n ? '<span class="count">' + n + '</span>' : '') + '</button>' +
     '<hr>' +
     (S.sheets.some(function (s) { return s.role === 'owner'; }) ? '' : '<button class="ditem rp" id="dConnect">' + ic('link') + '<span class="lbl">Connect an existing sheet</span></button>') +
     (a ? '<a class="ditem rp" id="dOpenSheet" href="https://docs.google.com/spreadsheets/d/' + esc(a.id) + '/edit" target="_blank" rel="noopener">' + ic('open') + '<span class="lbl">Open in Google Sheets</span></a>' : '') +
@@ -871,7 +871,7 @@ function sharedDialog(id, email, role) {
 
 /* ================= SHARING REQUESTS ================= */
 function openRequests() {
-  var el = pushPage('<header class="appbar"><button class="iconbtn rp on-surface" data-back aria-label="Back"><svg class="i" data-i="back"></svg></button><div class="title title-l" style="padding-left:4px">Sharing requests</div>' +
+  var el = pushPage('<header class="appbar"><button class="iconbtn rp on-surface" data-back aria-label="Back"><svg class="i" data-i="back"></svg></button><div class="title title-l" style="padding-left:4px">Shared with me</div>' +
     '<button class="iconbtn rp" data-act="refresh" aria-label="Refresh"><svg class="i" data-i="refresh"></svg></button></header><div class="linear" data-loading></div><div class="scroller"><div data-body style="padding-top:8px"></div></div>', { name: 'requests' });
   el.querySelector('[data-act=refresh]').onclick = function () { el.querySelector('[data-loading]').classList.remove('hidden'); checkRequests().then(function () { el.querySelector('[data-loading]').classList.add('hidden'); }); };
   renderRequests(el);
@@ -880,10 +880,10 @@ function openRequests() {
 }
 function renderRequests(el) {
   var body = el.querySelector('[data-body]'); if (!body) return;
-  var findBtn = '<div style="padding:8px 16px 24px;text-align:center"><button class="btn tonal rp" data-find>' + ic('search') + 'Find a shared sheet</button><div class="body-s muted" style="margin-top:10px">Google will show your sheets. Select the one that was shared with you.</div></div>';
+  var findBtn = '<div style="padding:8px 16px 24px;text-align:center"><button class="btn tonal rp" data-find>' + ic('search') + 'Find a shared sheet</button><div class="body-s muted" style="margin-top:10px">Look under <b>Shared with me</b> in Google’s list.</div></div>';
   var bindFind = function () { body.querySelector('[data-find]').onclick = function () { choose('shared'); }; };
-  if (S.reqError && !S.requests.length) { body.innerHTML = '<div class="empty">' + ic('cloudOff') + '<div class="title-m" style="color:var(--on-surface)">Couldn’t check sharing requests</div><div class="body-m" style="margin-top:6px">' + esc(S.reqError) + '</div></div>'; return; }
-  if (!S.requests.length) { body.innerHTML = '<div class="empty">' + ic('inbox') + '<div class="title-m" style="color:var(--on-surface)">No sharing requests</div><div class="body-m" style="margin-top:6px">Did someone share their expenses with ' + esc((S.user && S.user.email) || 'you') + '? Open the link they sent you, or find the sheet here.</div></div>' + findBtn; bindFind(); return; }
+  if (S.reqError && !S.requests.length) { body.innerHTML = '<div class="empty">' + ic('cloudOff') + '<div class="title-m" style="color:var(--on-surface)">Couldn’t check shared sheets</div><div class="body-m" style="margin-top:6px">' + esc(S.reqError) + '</div></div>'; return; }
+  if (!S.requests.length) { body.innerHTML = '<div class="empty">' + ic('inbox') + '<div class="title-m" style="color:var(--on-surface)">Open a sheet someone shared</div><div class="body-m" style="margin-top:6px">Google only lets Hisaab open sheets you select, so a new share needs this once. After that it stays in Hisaab.</div><div class="body-m" style="margin-top:14px;text-align:left"><b>1.</b> Tap <b>Find a shared sheet</b>, or the link they sent to ' + esc((S.user && S.user.email) || 'you') + '.<br><b>2.</b> In Google’s list, open <b>Shared with me</b>.<br><b>3.</b> Select the sheet. It’s usually called “Hisaab – their name expenses”.</div></div>' + findBtn; bindFind(); return; }
   body.innerHTML = S.requests.map(function (f, i) {
     var o = (f.owners || [])[0] || {}, by = f.sharingUser || o;
     var opened = S.sheets.some(function (s) { return s.id === f.id; }), isActive = f.id === S.activeId;
