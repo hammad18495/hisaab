@@ -862,11 +862,12 @@ function askAccess(email) {
 /** The other person opens the sheet through a link, because Hisaab can't look through their Drive for it. */
 function sharedDialog(id, email, role) {
   var link = DB.shareLink(id), text = ((S.user && S.user.name) || 'I') + ' shared household expenses with you on Hisaab. Open this link and sign in with ' + email + ':';
-  dialog('Shared with ' + email, 'They ' + (role === 'edit' ? 'can edit' : 'can only view') + '. Send them this link to open it. Google has emailed it to them too.', [{ label: 'Done' }, { label: navigator.share ? 'Send link' : 'Copy link', run: function () {
-    if (navigator.share) { navigator.share({ title: 'Hisaab', text: text, url: link }).catch(function () {}); return; }
-    var ok = function () { snack('Link copied'); }, no = function () { dialog('Copy this link', '<span style="word-break:break-all;user-select:all">' + esc(link) + '</span>', [{ label: 'Done' }]); };
+  var copy = { label: 'Copy link', run: function () {
+    var ok = function () { snack('Link copied. Send it to ' + email + '.'); }, no = function () { dialog('Copy this link', '<span style="word-break:break-all;user-select:all">' + esc(link) + '</span>', [{ label: 'Done' }]); };
     if (navigator.clipboard) navigator.clipboard.writeText(text + ' ' + link).then(ok, no); else no();
-  } }]);
+  } };
+  var send = { label: 'Send link', run: function () { navigator.share({ title: 'Hisaab', text: text, url: link }).catch(function (e) { if (e && e.name !== 'AbortError') copy.run(); }); } };
+  dialog('Now send them the link', '<b>' + esc(email) + '</b> ' + (role === 'edit' ? 'can edit' : 'can only view') + ' your expenses. Send them this link on WhatsApp or any app. <b>They won’t be told otherwise.</b><br><br>To get the link again later, share with the same address once more.', navigator.share ? [copy, send] : [{ label: 'Done' }, copy]);
 }
 
 /* ================= SHARING REQUESTS ================= */
@@ -883,7 +884,7 @@ function renderRequests(el) {
   var findBtn = '<div style="padding:8px 16px 24px;text-align:center"><button class="btn tonal rp" data-find>' + ic('search') + 'Find a shared sheet</button><div class="body-s muted" style="margin-top:10px">Look under <b>Shared with me</b> in Google’s list.</div></div>';
   var bindFind = function () { body.querySelector('[data-find]').onclick = function () { choose('shared'); }; };
   if (S.reqError && !S.requests.length) { body.innerHTML = '<div class="empty">' + ic('cloudOff') + '<div class="title-m" style="color:var(--on-surface)">Couldn’t check shared sheets</div><div class="body-m" style="margin-top:6px">' + esc(S.reqError) + '</div></div>'; return; }
-  if (!S.requests.length) { body.innerHTML = '<div class="empty">' + ic('inbox') + '<div class="title-m" style="color:var(--on-surface)">Open a sheet someone shared</div><div class="body-m" style="margin-top:6px">Google only lets Hisaab open sheets you select, so a new share needs this once. After that it stays in Hisaab.</div><div class="body-m" style="margin-top:14px;text-align:left"><b>1.</b> Tap <b>Find a shared sheet</b>, or the link they sent to ' + esc((S.user && S.user.email) || 'you') + '.<br><b>2.</b> In Google’s list, open <b>Shared with me</b>.<br><b>3.</b> Select the sheet. It’s usually called “Hisaab – their name expenses”.</div></div>' + findBtn; bindFind(); return; }
+  if (!S.requests.length) { body.innerHTML = '<div class="empty">' + ic('inbox') + '<div class="title-m" style="color:var(--on-surface)">Open a sheet someone shared</div><div class="body-m" style="margin-top:6px">Google only lets Hisaab open sheets you select, so a new share needs this once. After that it stays in Hisaab.</div><div class="body-m" style="margin-top:14px;text-align:left"><b>1.</b> Tap <b>Find a shared sheet</b> (or open the Hisaab link they sent you).<br><b>2.</b> In Google’s list, open <b>Shared with me</b>.<br><b>3.</b> Select the sheet. It’s usually called “Hisaab – their name expenses”.</div></div>' + findBtn; bindFind(); return; }
   body.innerHTML = S.requests.map(function (f, i) {
     var o = (f.owners || [])[0] || {}, by = f.sharingUser || o;
     var opened = S.sheets.some(function (s) { return s.id === f.id; }), isActive = f.id === S.activeId;
