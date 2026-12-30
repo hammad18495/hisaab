@@ -3,7 +3,7 @@
 'use strict';
 var DB = window.HisaabDB;
 var ICONS = window.HISAAB_ICONS.ui, CAT_ICONS = window.HISAAB_ICONS.cats;
-var APP_VERSION = '2.6';
+var APP_VERSION = '2.7';
 var CO = window.HisaabCountries;
 var MONTHS = DB.MONTHS;
 var PH = window.HisaabPhone;
@@ -197,7 +197,7 @@ var snackT;
 function snack(msg, action, onAction) {
   clearTimeout(snackT);
   var host = $('snackHost');
-  host.innerHTML = '<div class="snack page-level" role="status"><div class="body-m">' + esc(msg) + '</div>' + (action ? '<button id="snackAct">' + esc(action) + '</button>' : '') + '</div>';
+  host.innerHTML = '<div class="snack page-level' + (pageStack.length ? '' : ' home') + '" role="status"><div class="body-m">' + esc(msg) + '</div>' + (action ? '<button id="snackAct">' + esc(action) + '</button>' : '') + '</div>';
   if (action) $('snackAct').onclick = function () { host.innerHTML = ''; if (onAction) onAction(); };
   snackT = setTimeout(function () { host.innerHTML = ''; }, action ? 6000 : 3200);
 }
@@ -218,6 +218,10 @@ function reauth() {
 
 /* ================= navigation ================= */
 var pageStack = [];
+/** Gives every field its visible label as a name, for people who use a screen reader. */
+function nameFields(root) {
+  Array.prototype.forEach.call(root.querySelectorAll('.field'), function (f) { var i = f.querySelector('input, textarea, select'), l = f.querySelector('label'); if (i && l && !i.getAttribute('aria-label')) i.setAttribute('aria-label', l.textContent); });
+}
 function pushPage(html, opts) {
   opts = opts || {};
   var el = document.createElement('section');
@@ -227,12 +231,19 @@ function pushPage(html, opts) {
   $('pages').appendChild(el);
   pageStack.push({ el: el, name: opts.name, onClose: opts.onClose });
   $('snackHost').innerHTML = '';
-  Array.prototype.forEach.call(el.querySelectorAll('[data-back]'), function (b) { b.onclick = popPage; });
+  Array.prototype.forEach.call(el.querySelectorAll('[data-back]'), function (b) { b.onclick = leavePage; });
+  nameFields(el);
   Array.prototype.forEach.call(el.querySelectorAll('.scroller'), function (sc) {
     var bar = el.querySelector('.appbar');
     if (bar) sc.addEventListener('scroll', function () { bar.classList.toggle('lifted', sc.scrollTop > 4); }, { passive: true });
   });
   return el;
+}
+/** Back or close, as the person asked for it: checks first when something typed would be lost. */
+function leavePage() {
+  var p = pageStack[pageStack.length - 1];
+  if (p && p.guard && p.guard()) { dialog('Discard your changes?', 'What you typed hasn’t been saved.', [{ label: 'Keep editing' }, { label: 'Discard', danger: true, run: popPage }]); return; }
+  popPage();
 }
 function popPage() {
   var p = pageStack.pop(); if (!p) return;
@@ -259,7 +270,7 @@ window.__onBack = function () {
   if ($('lock')) return false;
   if ($('whyFlow')) { $('whyFlow').remove(); return true; }
   if (closeOverlay()) return true;
-  if (pageStack.length) { popPage(); return true; }
+  if (pageStack.length) { leavePage(); return true; }
   if (window.HisaabAsk.close) { window.HisaabAsk.close(); return true; }
   return false;
 };
@@ -299,7 +310,7 @@ function pullToRefresh(sc, ptr, action) {
 /* ================= boot: splash → intro → login → app ================= */
 var splashShownAt = Date.now();
 function hideSplash() {
-  var left = Math.max(0, 1100 - (Date.now() - splashShownAt));
+  var left = Math.max(0, 450 - (Date.now() - splashShownAt));
   return wait(left).then(function () { $('splash').classList.add('gone'); });
 }
 var chosen = null;                         // {pick, picked} right after Google's file chooser
@@ -420,7 +431,7 @@ function showLogin(msg, consent) {
     '<p>Sign in with Google. Hisaab keeps your expenses in a Google Sheet in <b>your own</b> Google Drive — only you and the people you share with can see it.</p>' +
     '<button class="gbtn rp" id="gSignIn">' + GOOGLE_G + 'Continue with Google</button><button class="textbtn rp label-l" id="whyBtn" style="margin-top:8px">Why is sign-in required?</button>' +
     (msg ? '<div class="err"' + (/asks Google for less/.test(msg) ? ' style="color:inherit"' : '') + '>' + esc(msg) + '</div>' : '') +
-    '<div class="fine">Google may show “Google hasn’t verified this app”. Hisaab is a personal app, so tap <b>Advanced → Go to Hisaab</b>. Hisaab can only open the sheets it makes or you choose for it, never the rest of your Drive.<br><br><a href="privacy.html" style="color:inherit">Privacy</a></div></div>';
+    '<div class="fine"><a href="privacy.html" style="color:inherit">Privacy</a></div></div>';
   document.body.appendChild(el);
   $('gSignIn').onclick = function () { haptic(); DB.login({ consent: !!consent }); };
   $('whyBtn').onclick = function () { haptic(); showWhy(consent); };
@@ -761,7 +772,7 @@ function ownerLine() {
   var role = mine ? '<span class="rolechip">' + ic('account') + 'Owner</span>' : a.role === 'edit' ? '<span class="rolechip">' + ic('edit') + 'Can edit</span>' : '<span class="rolechip view">' + ic('eye') + 'View only</span>';
   var pic = a.ownerPhoto ? '<img src="' + esc(a.ownerPhoto) + '" alt="" referrerpolicy="no-referrer">' : esc(initials(a.ownerName));
   return '<button class="ownerline rp" id="ownerLine" style="width:calc(100% - 32px);text-align:left"><div class="pic">' + pic + '</div><div class="txt"><div class="title-s">' + esc(firstName(a.ownerName)) + '’s expenses</div>' +
-    '<div class="body-s muted">Owner: ' + esc(a.ownerName) + (mine ? ' (you)' : '') + '</div></div>' + role + '</button>';
+    (mine ? '' : '<div class="body-s muted">Owner: ' + esc(a.ownerName) + '</div>') + '</div>' + role + '</button>';
 }
 
 function renderHome() {
@@ -786,7 +797,7 @@ function renderHome() {
   if (hasMonth && d) {
     var f = figures(cur), neg = f.inHand != null && f.inHand < 0, ratio = f.totalIncome ? Math.min(f.expenses / f.totalIncome, 1) : 0;
     html += '<button class="mcard rp' + (neg ? ' neg' : '') + '" id="curCard">' +
-      '<div class="top"><span class="chipish label-l">' + ic('cal') + esc(cur) + '</span><span class="label-m" style="opacity:.8">This month</span></div>' +
+      '<div class="top"><span class="chipish label-l">' + ic('cal') + esc(cur) + '</span><span class="label-m" style="opacity:.8">' + ((tabInfo(cur) || {}).key === nowKey() ? 'This month' : 'Latest month') + '</span></div>' +
       '<div class="label-l" style="margin-top:16px;opacity:.85">' + esc(f.inHandLabel) + '</div>' +
       '<div class="display-s num">' + bigMoney(f.inHand != null ? f.inHand : f.expenses) + '</div>' +
       (f.totalIncome ? '<div class="progress" style="background:rgba(127,127,127,.25);margin-top:12px"><i style="width:' + (ratio * 100).toFixed(1) + '%;background:' + (neg ? 'var(--error)' : 'var(--on-primary-container)') + '"></i></div>' : '') +
@@ -797,46 +808,48 @@ function renderHome() {
   } else {
     html += '<div class="mcard"><div class="top"><span class="chipish label-l">' + ic('cal') + esc(keyName(nowKey())) + '</span></div>' +
       '<div class="title-m" style="margin-top:16px">No month sheet yet</div><div class="body-m" style="opacity:.85;margin-top:4px">' + (a && a.role !== 'owner' ? 'The owner hasn’t created a month yet.' : 'Create this month’s sheet to start recording expenses.') + '</div>' +
-      '<div class="display-s num" style="margin-top:12px">' + money(0) + '</div></div>';
+      (!a || canEdit() ? '<button class="btn filled rp" id="cardCreate" style="margin-top:16px">' + ic('newMonth') + 'Create ' + esc(keyName(suggestNewMonth().key)) + '</button>' : '') + '</div>';
   }
   var next = suggestNewMonth();
   if (hasMonth && canEdit() && next.key > ((tabInfo(cur) || {}).key || 0) && next.key <= nowKey()) {
-    html += '<div class="banner" style="margin-top:12px">' + ic('info') + '<div class="body-m">It’s ' + MONTHS[nowKey() % 100 - 1] + ' — entries still go to ' + esc(cur) + ' until you create ' + esc(keyName(next.key)) + '.</div></div>';
+    html += '<div class="banner" style="margin-top:12px">' + ic('info') + '<div class="body-m">It’s ' + MONTHS[nowKey() % 100 - 1] + ' — entries still go to ' + esc(cur) + ' until you create ' + esc(keyName(next.key)) + '.</div><button class="textbtn rp" id="dueCreate" style="color:inherit">Create</button></div>';
   }
   var addOk = hasMonth && canEdit(), createOk = !a || canEdit();
   if (addOk && S.remindOk && !store('remindAsked') && !store('remind')) html += '<div class="banner" style="margin-top:12px;flex-wrap:wrap">' + ic('bell') + '<div class="body-m" style="flex:1 1 200px">Want a reminder if nothing is added for 5 days?</div><div class="nudge"><button class="textbtn rp" id="remNo" style="color:inherit">No thanks</button><button class="textbtn rp" id="remYes" style="color:inherit">Turn on</button></div></div>';
-  html += '<div class="actionlist">' +
-    '<button class="action primary rp" id="actAdd"' + (addOk ? '' : ' disabled') + '><div class="aic">' + ic('plus') + '</div><div class="txt"><div class="title-m">Add entry</div>' +
-      (addOk ? '<div class="body-m">Category, amount and comments → ' + esc(cur) + '</div>' : '<div class="lockhint">' + ic('lock') + (a && !canEdit() ? 'You have view-only access' : 'Create a sheet for this month first') + '</div>') + '</div>' + ic('chevron', 'chev') + '</button>' +
-    (hasMonth ? '<button class="action outline rp" id="actIncome"' + (addOk ? '' : ' disabled') + '><div class="aic">' + cic('cash') + '</div><div class="txt"><div class="title-m">Add other income</div>' +
-      (addOk ? '<div class="body-m">Money from another source, on top of ' + esc(d ? figures(cur).incomeLabel : 'your income') + '</div>' : '<div class="lockhint">' + ic('lock') + 'You have view-only access</div>') + '</div>' + ic('chevron', 'chev') + '</button>' : '') +
-    '<button class="action tonal rp" id="actView"><div class="aic">' + ic('calDay') + '</div><div class="txt"><div class="title-m">View monthly expenses</div><div class="body-m">' + (hasMonth ? S.t.months.length + ' month' + (S.t.months.length === 1 ? '' : 's') + ' in this sheet' : 'No expenses yet') + '</div></div>' + ic('chevron', 'chev') + '</button>' +
-    '<button class="action outline rp" id="actCreate"' + (createOk ? '' : ' disabled') + '><div class="aic">' + ic('newMonth') + '</div><div class="txt"><div class="title-m">Create sheet for new month</div>' +
-      (createOk ? '<div class="body-m">Start ' + esc(keyName(next.key)) + (hasMonth ? ' with the same categories' : '') + '</div>' : '<div class="lockhint">' + ic('lock') + 'Only people with edit access can do this</div>') + '</div>' + ic('chevron', 'chev') + '</button>' +
-    '</div>';
+  var tile = function (id, icon, label, ok) { return '<button class="qa rp" id="' + id + '"' + (ok ? '' : ' disabled') + '><span class="aic">' + icon + '</span><span class="label-l">' + label + '</span></button>'; };
+  html += '<div class="quick">' + (hasMonth ? tile('actIncome', cic('cash'), 'Other income', addOk) : '') + tile('actView', ic('calDay'), 'All months', true) + tile('actCreate', ic('newMonth'), 'New month', createOk) + '</div>';
   var catOk = a && canEdit();
-  html += '<div class="section-h"><div class="title-s">Categories</div>' + (S.cats.length ? '<button class="textbtn rp label-l catcount" id="catList" aria-haspopup="dialog">' + S.cats.length + ' categor' + (S.cats.length === 1 ? 'y' : 'ies') + ic('chevron') + '</button>' : '') + '</div>' +
-    '<div class="catbtns" style="padding-top:0"><button class="btn tonal rp" id="catAdd"' + (catOk ? '' : ' disabled') + '>' + ic('tagPlus') + 'Add category</button>' +
-    '<button class="btn outlined rp" id="catRemove"' + (catOk ? '' : ' disabled') + '>' + ic('tagMinus') + 'Remove category</button>' +
-    '<button class="btn outlined rp" id="catEdit" style="grid-column:1/-1"' + (catOk ? '' : ' disabled') + '>' + ic('edit') + 'Edit category</button></div>';
+  var catHtml = '<div class="section-h"><div class="title-s">Categories</div>' + (S.cats.length ? '<button class="textbtn rp label-l catcount" id="catList" aria-haspopup="dialog">' + S.cats.length + ' categor' + (S.cats.length === 1 ? 'y' : 'ies') + ic('chevron') + '</button>' : '') + '</div>' +
+    '<div class="catbtns" style="padding-top:0"><button class="btn tonal rp" id="catAdd" aria-label="Add category"' + (catOk ? '' : ' disabled') + '>' + ic('tagPlus') + 'Add</button>' +
+    '<button class="btn outlined rp" id="catEdit" aria-label="Edit category"' + (catOk ? '' : ' disabled') + '>' + ic('edit') + 'Edit</button>' +
+    '<button class="btn outlined rp" id="catRemove" aria-label="Remove category"' + (catOk ? '' : ' disabled') + '>' + ic('tagMinus') + 'Remove</button>' + '</div>';
   if (hasMonth && d) {
     var all = entriesFor(cur), many = homeCount(), rec = all.slice(0, many), sw = canEdit();
     html += '<div class="section-h"><div class="title-s">Recent in ' + esc(cur) + '</div>' + (rec.length ? '<div class="hbtns"><button class="textbtn rp label-l" id="homeN" aria-haspopup="dialog" aria-label="Entries to show, now ' + many + '">Show ' + many + ic('chevron', 'dn') + '</button><button class="textbtn rp label-l" id="seeAll">See all</button></div>' : '') + '</div>';
     if (rec.length && sw && !store('swipeSeen')) html += '<div class="swipehint body-s muted" style="padding:0 16px 10px">' + ic('info') + 'Swipe an entry left to delete it, or right to edit it.</div>';
     html += rec.length ? '<div class="card" style="margin:0 16px">' + rec.map(function (e, i) { return (i ? '<div class="divider"></div>' : '') + (sw ? swipeRow(entryRow(e, 'r' + i)) : entryRow(e, 'r' + i)); }).join('') + '</div>' + (all.length > 5 ? '<div class="body-s muted" style="text-align:center;padding:12px 0 0">Showing ' + (rec.length < all.length ? rec.length + ' of ' : 'all ') + all.length + ' entries</div>' : '')
-      : '<div class="card body-m muted" style="margin:0 16px;padding:20px 16px">No entries yet this month.' + (canEdit() ? ' Tap “Add entry” to record your first expense.' : '') + '</div>';
-    html += '<div class="body-s muted" style="text-align:center;padding:20px 0 0">Synced ' + ago(d.fetchedAt) + ' · Pull down to refresh</div>';
+      : '<div class="card body-m muted" style="margin:0 16px;padding:20px 16px">No entries yet this month.' + (canEdit() ? ' Tap <b>Add entry</b> below to record your first expense.' : '') + '</div>';
+    html += catHtml + '<div class="body-s muted" style="text-align:center;padding:20px 0 0">Synced ' + ago(d.fetchedAt) + ' · Pull down to refresh</div>';
     body.innerHTML = html;
     rec.forEach(function (e, i) { var b = body.querySelector('[data-e="r' + i + '"]'); if (!b) return; b.onclick = function () { openDetail(e); }; if (sw) bindSwipe(b, e); });
-  } else body.innerHTML = html;
+  } else body.innerHTML = html + catHtml;
   bindHome();
   var badge = $('menuBadge'), n = newRequestCount(); if (badge) { badge.textContent = n; badge.classList.toggle('hidden', !n); }
 }
+/** The bar at the bottom: adding an expense is always one tap away. */
+function drawDock() {
+  var a = active(), cur = currentName(), b = $('actAdd'), ok = !!(a && cur && S.t && canEdit() && !(S.locked === a.id && a.role !== 'owner')), view = a && !canEdit();
+  b.disabled = !ok;
+  b.innerHTML = ic(view ? 'lock' : 'plus') + '<span><span class="title-m">' + (view ? 'View only' : 'Add entry') + '</span>' + (ok ? '<span class="body-s">to ' + esc(cur) + '</span>' : '') + '</span>';
+  b.onclick = function () { haptic(); openAdd({ tab: currentName() }); };
+}
 function bindHome() {
+  drawDock();
+  if ($('cardCreate')) $('cardCreate').onclick = openCreate;
+  if ($('dueCreate')) $('dueCreate').onclick = openCreate;
   if ($('lostBtn')) $('lostBtn').onclick = openLost;
   var t, cur = currentName();
   if ((t = $('curCard')) && cur) t.onclick = function () { openMonth(cur); };
-  if ((t = $('actAdd'))) t.onclick = function () { haptic(); openAdd({ tab: cur }); };
   if ((t = $('actIncome')) && cur) t.onclick = function () { haptic(); openOtherIncome(cur); };
   if ((t = $('actView'))) t.onclick = function () { openPicker(); };
   if ((t = $('actCreate'))) t.onclick = function () { openCreate(); };
@@ -916,18 +929,20 @@ function openDrawer() {
   }).join('');
   $('overlay').innerHTML = '<div class="drawer-scrim" id="dScrimD"></div><nav class="drawer" role="dialog" aria-label="Menu">' +
     '<div class="who"><div class="pic">' + pic + '</div><div class="txt"><div class="title-m">' + esc(u.name || 'Signed in') + '</div><div class="body-s muted">' + esc(u.email || '') + '</div></div></div>' +
-    (S.sheets.length ? '<div class="sect title-s">Expense sheets</div>' + sheetsHtml + '<hr>' : '') +
+    (S.sheets.length ? '<div class="sect title-s">Expense sheets</div>' + sheetsHtml : '') +
+    (a ? '<a class="ditem rp" id="dOpenSheet" href="https://docs.google.com/spreadsheets/d/' + esc(a.id) + '/edit" target="_blank" rel="noopener">' + ic('open') + '<span class="lbl">Open in Google Sheets</span></a>' : '') +
+    (S.sheets.some(function (s) { return s.role === 'owner'; }) ? '' : '<button class="ditem rp" id="dConnect">' + ic('link') + '<span class="lbl">Connect an existing sheet</span></button>') +
+    '<div class="sect title-s">Sharing and trash</div>' +
+    '<button class="ditem rp" id="dShare"' + (a && isOwner() ? '' : ' disabled style="opacity:.45"') + '>' + ic('share') + '<span class="lbl">Share your expenses<span class="sub">' + (a && isOwner() ? 'With a friend or relative' : a ? 'Only the owner can share' : 'Create your first month first') + '</span></span></button>' +
+    '<button class="ditem rp" id="dRequests">' + ic('inbox') + '<span class="lbl">Shared with me</span>' + (n ? '<span class="count">' + n + '</span>' : '') + '</button>' +
+    (a ? '<button class="ditem rp" id="dTrash">' + ic('del') + '<span class="lbl">Trash<span class="sub">Deleted entries from the last 30 days</span></span></button>' : '') +
+    '<div class="sect title-s">Settings</div>' +
     '<button class="ditem rp" id="dTheme">' + ic(isDark() ? 'moon' : 'sun') + '<span class="lbl">Dark theme</span><span class="switch' + (isDark() ? ' on' : '') + '"></span></button>' +
     '<button class="ditem rp" id="dColor">' + ic('palette') + '<span class="lbl">App color<span class="sub">' + esc(colorName()) + '</span></span><span class="swatch" style="background:var(--primary)"></span></button>' +
     '<button class="ditem rp" id="dLock" role="switch" aria-checked="' + !!store('lock') + '">' + ic('lock') + '<span class="lbl">App lock<span class="sub">Fingerprint or face to open</span></span><span class="switch' + (store('lock') ? ' on' : '') + '"></span></button>' +
     (a && canEdit() ? '<button class="ditem rp" id="dRemind" role="switch" aria-checked="' + remOn + '">' + ic('bell') + '<span class="lbl">Reminders<span class="sub">After 5 days with no entries</span></span><span class="switch' + (remOn ? ' on' : '') + '"></span></button>' : '') +
     (!a || isOwner() ? '<button class="ditem rp" id="dCountry">' + ic('globe') + '<span class="lbl">Country and currency<span class="sub">' + esc((CUR.rec && (CO.find(CUR.rec.country) || [])[1] ? CO.find(CUR.rec.country)[1] + ' · ' : '') + CUR.name) + '</span></span></button>' : '') +
-    (a ? '<button class="ditem rp" id="dTrash">' + ic('del') + '<span class="lbl">Trash<span class="sub">Deleted entries from the last 30 days</span></span></button>' : '') +
-    '<button class="ditem rp" id="dShare"' + (a && isOwner() ? '' : ' disabled style="opacity:.45"') + '>' + ic('share') + '<span class="lbl">Share your expenses<span class="sub">' + (a && isOwner() ? 'With a friend or relative' : a ? 'Only the owner can share' : 'Create your first month first') + '</span></span></button>' +
-    '<button class="ditem rp" id="dRequests">' + ic('inbox') + '<span class="lbl">Shared with me</span>' + (n ? '<span class="count">' + n + '</span>' : '') + '</button>' +
-    '<hr>' +
-    (S.sheets.some(function (s) { return s.role === 'owner'; }) ? '' : '<button class="ditem rp" id="dConnect">' + ic('link') + '<span class="lbl">Connect an existing sheet</span></button>') +
-    (a ? '<a class="ditem rp" id="dOpenSheet" href="https://docs.google.com/spreadsheets/d/' + esc(a.id) + '/edit" target="_blank" rel="noopener">' + ic('open') + '<span class="lbl">Open in Google Sheets</span></a>' : '') +
+    '<div class="sect title-s">Help and account</div>' +
     '<button class="ditem rp" id="dContact">' + ic('comment') + '<span class="lbl">Contact us<span class="sub">Report an issue or ask for help</span></span></button>' +
     '<button class="ditem rp" id="dAbout">' + ic('info') + '<span class="lbl">About Hisaab</span></button>' +
     '<button class="ditem rp" id="dLogout">' + ic('logout') + '<span class="lbl">Sign out</span></button>' +
@@ -1273,10 +1288,10 @@ function renderSummary(el, y) {
 /* ================= DIALOG ================= */
 function dialog(title, bodyHtml, acts, opts) {
   opts = opts || {};
-  $('overlay').innerHTML = '<div class="scrim" id="dScrim"><div class="dialog" role="dialog">' + (title ? '<h2>' + esc(title) + '</h2>' : '') +
+  $('overlay').innerHTML = '<div class="scrim" id="dScrim"><div class="dialog" role="dialog" aria-modal="true"' + (title ? ' aria-label="' + esc(title) + '"' : '') + '>' + (title ? '<h2>' + esc(title) + '</h2>' : '') +
     '<div class="body' + (opts.list ? ' list' : '') + ' body-m"' + (opts.noPad ? ' style="padding:0"' : '') + '>' + bodyHtml + '</div>' +
     '<div class="acts">' + acts.map(function (a, i) { return '<button class="textbtn rp label-l" data-a="' + i + '"' + (a.danger ? ' style="color:var(--error)"' : '') + '>' + esc(a.label) + '</button>'; }).join('') + '</div></div></div>';
-  hydrateIcons($('overlay'));
+  hydrateIcons($('overlay')); nameFields($('overlay'));
   $('dScrim').onclick = function (e) { if (e.target.id === 'dScrim' && !opts.modal) closeOverlay(); };
   Array.prototype.forEach.call($('overlay').querySelectorAll('[data-a]'), function (b) { b.onclick = function () { var a = acts[+b.getAttribute('data-a')]; if (!a.keep) closeOverlay(); if (a.run) a.run(); }; });
 }
@@ -1337,14 +1352,15 @@ function openAdd(opts) {
     '<header class="appbar"><button class="iconbtn rp on-surface" data-back aria-label="Close"><svg class="i" data-i="close"></svg></button>' +
     '<div class="title title-l" style="padding-left:4px">' + (ed ? 'Edit entry' : 'Add entry') + '</div><button class="textbtn rp label-l" id="aSaveTop">Save</button></header>' +
     '<div class="scroller">' +
-      '<button class="selectfield" id="fTab" style="margin-top:12px"><span class="flabel">Month sheet</span>' + ic('cal') + '<span class="val" id="fTabName">' + esc(target) + '</span>' + ic('down') + '</button>' +
-      '<div class="field big prefix filled" id="fAmtWrap"><span class="pre">' + esc(CUR.sym) + '</span><input id="fAmt" class="num" autocomplete="off" placeholder="0"><label>Amount</label><div class="support" id="fAmtErr"></div></div>' +
+      '<div class="field big prefix filled" id="fAmtWrap" style="margin-top:12px"><span class="pre">' + esc(CUR.sym) + '</span><input id="fAmt" class="num" autocomplete="off" enterkeyhint="next" placeholder="0"><label>Amount</label><div class="support" id="fAmtErr"></div></div>' +
       '<div class="section-h" style="padding-top:4px"><div class="title-s">Category</div><div class="body-s muted" id="fCatName">' + (chosen ? esc(chosen) : 'Pick one') + '</div></div>' +
-      '<div class="catgrid" id="fCats">' + cats.map(function (c) {
+      '<div class="catgrid' + (cats.length > 9 ? ' many' : '') + '" id="fCats">' + cats.map(function (c) {
         return '<button class="cattile rp' + (c === chosen ? ' on' : '') + '" data-c="' + esc(c) + '"><div class="ic">' + cic(catIcon(c)) + '</div><div class="label-m">' + esc(c) + '</div></button>';
       }).join('') + '</div><div class="cat-err" id="fCatErr"></div>' +
       '<div class="field" id="fComWrap" style="margin-top:20px"><input id="fCom" autocomplete="off" enterkeyhint="done"><label>Comments (optional)</label><svg class="i trail-i" data-i="comment"></svg></div>' +
       '<div class="field filled"><input id="fDate" type="date" value="' + defaultDateFor(target) + '"><label>Date</label><svg class="i trail-i" data-i="calDay"></svg><div class="support" id="fDateTxt"></div></div>' +
+      '<div class="dayquick" id="fDays"><button class="chip rp label-l" data-d="0">Today</button><button class="chip rp label-l" data-d="1">Yesterday</button></div>' +
+      '<button class="selectfield" id="fTab" style="margin-top:4px"><span class="flabel">Month sheet</span>' + ic('cal') + '<span class="val" id="fTabName">' + esc(target) + '</span>' + ic('down') + '</button>' +
     '</div><div class="page-foot"><button class="btn filled block rp" id="aSave">' + ic('check') + (ed ? 'Save changes' : 'Save entry') + '</button></div>', { up: true, name: 'add' });
   var amt = el.querySelector('#fAmt'), com = el.querySelector('#fCom'), date = el.querySelector('#fDate');
   if (ed) {
@@ -1352,7 +1368,13 @@ function openAdd(opts) {
     com.value = ed.comment || ''; el.querySelector('#fComWrap').classList.toggle('filled', !!com.value);
     if (ed.date) date.value = ed.date;
   }
-  function syncDate() { el.querySelector('#fDateTxt').textContent = niceDate(date.value || today(), true); }
+  function dayAgo(n) { var x = new Date(); x.setDate(x.getDate() - n); return iso(x); }
+  function syncDate() {
+    el.querySelector('#fDateTxt').textContent = niceDate(date.value || today(), true);
+    Array.prototype.forEach.call(el.querySelectorAll('#fDays .chip'), function (b) { var on = date.value === dayAgo(+b.getAttribute('data-d')); b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); });
+  }
+  Array.prototype.forEach.call(el.querySelectorAll('#fDays .chip'), function (b) { b.onclick = function () { haptic(); date.value = dayAgo(+b.getAttribute('data-d')); syncDate(); }; });
+  amt.onkeydown = function (e) { if (e.key === 'Enter') amt.blur(); }; // puts the keyboard away so every category shows
   syncDate(); date.onchange = syncDate;
   el.querySelector('#fTab').onclick = function () {
     var list = S.t.months.filter(function (m) { return m.key; }).slice(0, 12);
@@ -1371,6 +1393,8 @@ function openAdd(opts) {
       el.querySelector('#fCatName').textContent = chosen; el.querySelector('#fCatErr').textContent = '';
     };
   });
+  var was = [amt.value, com.value, chosen, date.value, target].join('|');
+  pageStack[pageStack.length - 1].guard = function () { return ed ? [amt.value, com.value, chosen, date.value, target].join('|') !== was : !!(amt.value || com.value.trim()); };
   if (!ed) setTimeout(function () { amt.focus(); }, 280);
   function save() {
     if (el.classList.contains('out')) return; // already saved and closing: a second tap must not save again
@@ -1443,7 +1467,7 @@ function openCreate() {
         ? (S.activeId ? 'Adds a tab <b>' + esc(name) + '</b> to your sheet' : 'Creates your own Google Sheet “Hisaab – ' + esc((S.user && S.user.name) || 'My') + ' expenses” in your Drive with a tab <b>' + esc(name) + '</b>') + ' and ' + catsCount + ' starter categories. Only you can see it until you share it.'
         : 'Creates a new tab <b>' + esc(name) + '</b> with the same ' + catsCount + ' categories and formulas as <b>' + esc(tpl) + '</b>. Daily expenses and other income start empty.') + '</div></div>' +
       (tpl ? '<button class="switchrow rp" data-hide><div class="txt"><div class="body-l">Hide ' + esc(tpl) + ' in the sheet</div><div class="body-m muted">It stays in the app under “View monthly expenses”</div></div><span class="switch' + (st.hide ? ' on' : '') + '"></span></button>' : '');
-    el.querySelector('[data-body]').innerHTML = html;
+    el.querySelector('[data-body]').innerHTML = html; nameFields(el);
     var dup = exists(st.year, st.month), btn = el.querySelector('[data-create]');
     btn.disabled = dup; btn.innerHTML = ic('newMonth') + (dup ? esc(name) + ' already exists' : 'Create ' + esc(name));
     Array.prototype.forEach.call(el.querySelectorAll('[data-y]'), function (b) { b.onclick = function () { st.year += +b.getAttribute('data-y'); render(); }; });
@@ -1599,7 +1623,7 @@ function closeDetail() { var p = pageStack[pageStack.length - 1]; if (p && p.nam
 function openDetail(e) {
   var edit = canEdit();
   var el = pushPage('<header class="appbar"><button class="iconbtn rp on-surface" data-back aria-label="Back"><svg class="i" data-i="back"></svg></button><div class="title title-l" style="padding-left:4px">Entry</div>' +
-    (edit ? '<button class="iconbtn rp" id="dEditTop" aria-label="Edit"><svg class="i" data-i="edit"></svg></button><button class="iconbtn rp" id="dDelTop" aria-label="Delete"><svg class="i" data-i="del"></svg></button>' : '') + '</header>' +
+    '</header>' +
     '<div class="scroller"><div class="detail-head"><div class="avatar lg">' + cic(catIcon(e.category)) + '</div><div class="display-s num" style="margin-top:8px">' + bigMoney(e.amount) + '</div><div class="title-m muted">' + esc(e.category) + '</div></div>' +
     '<div class="card" style="margin:0 16px">' +
       '<div class="set-li">' + ic('calDay') + '<div class="txt"><div class="label-m muted">Date</div><div class="body-l">' + esc(niceDate(e.date, true)) + '</div></div></div><div class="divider"></div>' +
@@ -1611,10 +1635,10 @@ function openDetail(e) {
     '</div>' + (edit ? '<div class="actions-row" style="margin-top:16px"><button class="btn filled rp" id="dEdit">' + ic('edit') + 'Edit entry</button></div><div class="actions-row"><button class="btn tonal rp" id="dDup">' + ic('copy') + 'Add similar</button><button class="btn danger rp" id="dDel">' + ic('del') + 'Delete</button></div>' : '') + '</div>', { name: 'detail' });
   if (!edit) return;
   var goEdit = function () { haptic(); openAdd({ edit: e }); };
-  el.querySelector('#dEdit').onclick = goEdit; el.querySelector('#dEditTop').onclick = goEdit;
+  el.querySelector('#dEdit').onclick = goEdit;
   el.querySelector('#dDup').onclick = function () { popPage(); setTimeout(function () { openAdd({ tab: e.tab, category: e.category }); }, 120); };
   var ask = function () { askDelete(e); };
-  el.querySelector('#dDel').onclick = ask; el.querySelector('#dDelTop').onclick = ask;
+  el.querySelector('#dDel').onclick = ask;
 }
 function doDelete(e) {
   if (e.pending) { queue = queue.filter(function (q) { return q.id !== e.id; }); store('queue', queue); closeDetail(); renderHome(); refreshOpenMonth(e.tab); snack('Entry deleted'); return; }

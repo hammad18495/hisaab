@@ -571,7 +571,7 @@ a.ditem { text-decoration: none; }
 .ask-m .textbtn { margin: 4px 0 0 -12px; }
 .ask-e { display: flex; align-items: center; gap: 12px; padding: 8px 0; border-top: 1px solid var(--outline-variant); } .ask-e .txt { flex: 1; min-width: 0; } .ask-e .num { white-space: nowrap; }
 .typing { display: flex; gap: 5px; padding: 16px; } .typing i { width: 7px; height: 7px; border-radius: 50%; background: var(--on-surface-variant); opacity: .4; animation: dot 1s infinite; } .typing i:nth-child(2) { animation-delay: .15s; } .typing i:nth-child(3) { animation-delay: .3s; }
-.ask-chips { flex: none; display: flex; flex-wrap: wrap; gap: 8px; } .ask-chips button { min-height: 40px; padding: 8px 14px; border: 1px solid var(--outline); border-radius: 12px; text-align: left; }
+.ask-chips { flex: none; display: flex; flex-wrap: wrap; gap: 8px; } .ask-chips button { min-height: 44px; padding: 8px 14px; border: 1px solid var(--outline); border-radius: 12px; text-align: left; }
 .ask form { display: flex; align-items: center; gap: 8px; padding: 10px 10px 10px 12px; border-top: 1px solid var(--outline-variant); }
 .ask form input { flex: 1; min-width: 0; height: 48px; border: 0; outline: 0; border-radius: 24px; padding: 0 18px; font-size: 16px; background: var(--surface-c-high); } .ask form input:focus { box-shadow: 0 0 0 2px var(--primary); }
 .ask-send { width: 48px; height: 48px; border-radius: 50%; display: grid; place-items: center; flex: none; background: var(--primary); color: var(--on-primary); }
@@ -691,3 +691,27 @@ a.ditem { text-decoration: none; }
 .nudge { display: flex; justify-content: flex-end; width: 100%; margin: -8px 0 -4px; }
 .ditem, .drawer > * { flex: none; }
 @media (max-width: 340px) { #homeBar .iconbtn { width: 44px; } #homeBar .brandtitle { gap: 6px; } #homeBar .brandtitle .logo { width: 26px; height: 26px; } #homeBar .title-l { font-size: 18px; } }
+
+/* 2.7: easier to reach, easier to read */
+html { touch-action: manipulation; }
+.dock { flex: none; display: flex; gap: 8px; padding: 8px 16px calc(12px + env(safe-area-inset-bottom)); background: var(--surface); border-top: 1px solid var(--outline-variant); z-index: 3; }
+.dockadd, .dockask { height: 56px; border-radius: 16px; display: flex; align-items: center; justify-content: center; gap: 12px; }
+.dockadd { flex: 1; background: var(--primary); color: var(--on-primary); text-align: left; } .dockadd .body-s { display: block; opacity: .9; line-height: 15px; } .dockadd .title-m { display: block; line-height: 20px; }
+.dockadd:disabled { opacity: 1; background: var(--surface-c-highest); color: var(--on-surface-variant); }
+.dockask { padding: 0 20px 0 16px; gap: 8px; background: var(--secondary-container); color: var(--on-secondary-container); }
+.quick { display: flex; gap: 8px; padding: 12px 16px 0; }
+.qa { flex: 1 1 0; min-width: 0; min-height: 84px; border-radius: 16px; padding: 10px 4px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; background: var(--surface-c-low); color: var(--on-surface); border: 1px solid var(--outline-variant); text-align: center; }
+.qa .aic { color: var(--primary); display: grid; } .qa .aic svg { width: 26px; height: 26px; } .qa:disabled { opacity: .45; }
+.greet { padding: 0 20px 8px; } .ownerline { margin-bottom: 8px; padding: 8px 14px; min-height: 48px; }
+.catbtns { grid-template-columns: repeat(3, 1fr); }
+.btn { height: 48px; border-radius: 24px; } .textbtn { height: 48px; border-radius: 24px; } .snack button { height: 44px; border-radius: 22px; }
+.section-h { padding-top: 12px; padding-bottom: 4px; } .section-h .textbtn { margin: -4px 0; }
+.chip { position: relative; } .chip::after { content: ""; position: absolute; inset: -8px 0; }
+.dayquick { display: flex; gap: 8px; padding: 0 16px; margin: -4px 0 20px; } .dayquick .chip { height: 40px; border-radius: 20px; } .dayquick .chip::after { inset: -4px 0; }
+.snack.page-level.home { bottom: calc(88px + env(safe-area-inset-bottom)); }
+.tag { font-size: 12px; }
+.tight .empty { padding: 32px 32px 20px; } .chips.wrap { gap: 16px 8px; padding-top: 8px; }
+@media (min-width: 360px) { .catgrid.many { grid-template-columns: repeat(4, 1fr); gap: 6px; } .catgrid.many .cattile { padding: 10px 3px 8px; min-height: 84px; } }
+@media (max-width: 340px) { .qa .label-l { font-size: 13px; letter-spacing: 0; } .catbtns .btn { padding: 0 6px; font-size: 13px; } }
+#home:has(#askFab.gone) .dock { visibility: hidden; }
+.seg button { position: relative; } .seg button::after { content: ""; position: absolute; inset: -8px 0; }

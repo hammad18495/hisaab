@@ -54,7 +54,7 @@ function open(H) {
     if (!text) {
       var n = {}; all.forEach(function (e) { if (e.category) n[e.category] = (n[e.category] || 0) + 1; });
       var top = Object.keys(n).sort(function (a, b) { return n[b] - n[a]; }).slice(0, 8);
-      out.innerHTML = note + empty('search', all.length ? 'Search ' + all.length.toLocaleString('en-US') + ' entries' : 'No entries yet', all.length ? 'Type part of a comment, a category or an amount. Add a month to narrow it down, like “' + H.esc(top[0] || 'grocery').toLowerCase() + ' november”.' : 'Once you add expenses, you can find them here.') +
+      out.innerHTML = note + '<div class="tight">' + empty('search', all.length ? 'Search ' + all.length.toLocaleString('en-US') + ' entries' : 'No entries yet', all.length ? 'Type part of a comment, a category or an amount. Add a month to narrow it down, like “' + H.esc(top[0] || 'grocery').toLowerCase() + ' november”.' : 'Once you add expenses, you can find them here.') + '</div>' +
         '<div class="chips wrap">' + top.map(function (c) { return '<button class="chip rp label-l" data-c="' + H.esc(c) + '">' + H.esc(c) + '</button>'; }).join('') + '</div>';
       Array.prototype.forEach.call(out.querySelectorAll('[data-c]'), function (b) { b.onclick = function () { H.haptic(); q.value = b.getAttribute('data-c'); q.blur(); draw(); }; });
       return;
