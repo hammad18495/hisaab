@@ -431,7 +431,7 @@ function showLogin(msg, consent) {
     '<p>Sign in with Google. Hisaab keeps your expenses in a Google Sheet in <b>your own</b> Google Drive — only you and the people you share with can see it.</p>' +
     '<button class="gbtn rp" id="gSignIn">' + GOOGLE_G + 'Continue with Google</button><button class="textbtn rp label-l" id="whyBtn" style="margin-top:8px">Why is sign-in required?</button>' +
     (msg ? '<div class="err"' + (/asks Google for less/.test(msg) ? ' style="color:inherit"' : '') + '>' + esc(msg) + '</div>' : '') +
-    '<div class="fine"><a href="privacy.html" style="color:inherit">Privacy</a></div></div>';
+    '<div class="fine"><a href="about.html" style="color:inherit">About Hisaab</a> &nbsp;·&nbsp; <a href="privacy.html" style="color:inherit">Privacy</a></div></div>';
   document.body.appendChild(el);
   $('gSignIn').onclick = function () { haptic(); DB.login({ consent: !!consent }); };
   $('whyBtn').onclick = function () { haptic(); showWhy(consent); };
