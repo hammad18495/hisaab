@@ -680,3 +680,14 @@ a.ditem { text-decoration: none; }
 .ctyrow { display: flex; align-items: center; gap: 14px; width: 100%; min-height: 64px; padding: 8px 20px; text-align: left; } .ctyrow .txt { flex: 1; min-width: 0; display: grid; } .ctyrow .flag { font-size: 28px; line-height: 1; width: 34px; text-align: center; }
 .ctyrow.on { background: var(--secondary-container); color: var(--on-secondary-container); } .ctyrow.on .muted { color: inherit; } .ctyrow.on .radio { border-color: var(--primary); } .ctyrow.on .radio::after { content: ""; width: 10px; height: 10px; border-radius: 50%; background: var(--primary); }
 #ctyNote { min-height: 20px; margin-bottom: 10px; text-align: center; }
+
+/* 2.6: search, lock, why sign in */
+.srch { flex: 1; margin: 0 12px 0 0; min-width: 0; } .srch input { min-width: 0; }
+.chips.wrap { flex-wrap: wrap; justify-content: center; overflow: visible; }
+#lock { position: fixed; inset: 0; z-index: 90; background: var(--surface); display: flex; flex-direction: column; overflow-y: auto; }
+#lock .btn { display: inline-flex; }
+.why { padding: 8px 24px 24px; } .why p { margin: 0 0 20px; line-height: 24px; }
+.why-li { display: flex; gap: 16px; align-items: flex-start; padding: 12px 0; } .why-li .avatar { flex: none; }
+.nudge { display: flex; justify-content: flex-end; width: 100%; margin: -8px 0 -4px; }
+.ditem, .drawer > * { flex: none; }
+@media (max-width: 340px) { #homeBar .iconbtn { width: 44px; } #homeBar .brandtitle { gap: 6px; } #homeBar .brandtitle .logo { width: 26px; height: 26px; } #homeBar .title-l { font-size: 18px; } }

@@ -345,7 +345,7 @@ function allEntries(id, t) {
         var amt = num(cell(rows, r, 2)), cat = str(cell(rows, r, 1)), d = cell(rows, r, 0);
         if (/^#(REF|N\/A|ERROR|VALUE)/.test(str(d))) broken = true;
         if (!amt || /^#(REF|N\/A|ERROR|VALUE)/.test(cat)) continue;
-        list.push({ category: cat, amount: amt, comment: com === 3 && /category/i.test(str(head[3])) ? '' : str(cell(rows, r, com)), raw: d });
+        list.push({ category: cat, amount: amt, comment: com === 3 && /category/i.test(str(head[3])) ? '' : str(cell(rows, r, com)), raw: d, row: r + 1 });
         var y = typeof d === 'number' && d > 36000 ? serialToIso(d).slice(0, 4) : (str(d).match(/(20\d\d)$/) || [])[1];
         if (y) years[y] = (years[y] || 0) + 1;
       }

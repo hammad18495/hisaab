@@ -125,7 +125,7 @@ function open(H) {
   function short(n) { return n >= 1e6 ? (n / 1e6).toFixed(1).replace(/\.0$/, '') + 'M' : n >= 1000 ? Math.round(n / 1000) + 'K' : H.dec && n < 100 ? n.toFixed(1).replace(/\.0$/, '') : String(Math.round(n)); }
   function load() {
     box.innerHTML = '<div class="ins-load"><div class="ins-orb">' + H.ic('spark') + '</div><div class="title-m">Reading every month…</div><div class="body-m muted">Adding up all the expenses in your sheet</div></div>';
-    H.fetch().then(function (r) { if (dead) return; raw = r; when.classList.toggle('hidden', !r.tabs.some(function (t) { return t.key; })); show(null); }).catch(function (e) {
+    H.fetch().then(function (r) { if (dead) return; raw = r; when.classList.toggle('hidden', !r.tabs.some(function (t) { return t.key; })); show(H.period || null); }).catch(function (e) {
       if (dead) return;
       box.innerHTML = '<div class="ins-load"><div class="title-m">Couldn’t read your sheet</div><div class="body-m muted">' + esc(e.auth ? 'Please sign in again.' : e.message) + '</div><button class="btn tonal rp" data-retry style="margin-top:16px">Try again</button></div>';
       box.querySelector('[data-retry]').onclick = load;

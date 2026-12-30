@@ -3,9 +3,10 @@
 'use strict';
 var DB = window.HisaabDB;
 var ICONS = window.HISAAB_ICONS.ui, CAT_ICONS = window.HISAAB_ICONS.cats;
-var APP_VERSION = '2.5';
+var APP_VERSION = '2.6';
 var CO = window.HisaabCountries;
 var MONTHS = DB.MONTHS;
+var PH = window.HisaabPhone;
 
 /* ================= small utils ================= */
 var $ = function (id) { return document.getElementById(id); };
@@ -75,6 +76,7 @@ function hydrateIcons(root) {
 var LOGO = $('logoTpl').innerHTML;
 hydrateIcons();
 var GOOGLE_G = '<svg viewBox="0 0 48 48"><path fill="#FFC107" d="M43.6 20.5H42V20H24v8h11.3C33.7 32.7 29.2 36 24 36c-6.6 0-12-5.4-12-12s5.4-12 12-12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34.1 6.1 29.3 4 24 4 12.9 4 4 12.9 4 24s8.9 20 20 20 20-8.9 20-20c0-1.3-.1-2.4-.4-3.5z"/><path fill="#FF3D00" d="M6.3 14.7l6.6 4.8C14.7 15.1 19 12 24 12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34.1 6.1 29.3 4 24 4 16.3 4 9.7 8.3 6.3 14.7z"/><path fill="#4CAF50" d="M24 44c5.2 0 9.9-2 13.4-5.2l-6.2-5.2C29.2 35.1 26.7 36 24 36c-5.2 0-9.6-3.3-11.3-7.9l-6.5 5C9.5 39.6 16.2 44 24 44z"/><path fill="#1976D2" d="M43.6 20.5H42V20H24v8h11.3c-.8 2.2-2.2 4.2-4.1 5.6l6.2 5.2C37 39.2 44 34 44 24c0-1.3-.1-2.4-.4-3.5z"/></svg>';
+ICONS.bell = 'M12 22c1.1 0 2-.9 2-2h-4c0 1.1.89 2 2 2zm6-6v-5c0-3.07-1.64-5.64-4.5-6.32V4c0-.83-.67-1.5-1.5-1.5s-1.5.67-1.5 1.5v.68C7.63 5.36 6 7.92 6 11v5l-2 2v1h16v-1l-2-2z';
 var native = window.AndroidBridge || null;
 function haptic() { try { if (native && native.haptic) native.haptic(); else if (navigator.vibrate) navigator.vibrate(8); } catch (e) {} }
 
@@ -254,6 +256,8 @@ function closeOverlay() {
   return true;
 }
 window.__onBack = function () {
+  if ($('lock')) return false;
+  if ($('whyFlow')) { $('whyFlow').remove(); return true; }
   if (closeOverlay()) return true;
   if (pageStack.length) { popPage(); return true; }
   if (window.HisaabAsk.close) { window.HisaabAsk.close(); return true; }
@@ -304,6 +308,11 @@ function boot() {
   var r = DB.handleRedirect();
   var inv = /[?&]sheet=([A-Za-z0-9_-]{20,})/.exec(location.search);   // a link sent by someone who shared their sheet
   if (inv) { store('invite', inv[1]); history.replaceState(null, '', location.pathname); }
+  if (store('lock') && !PH.stillOpen(!!r)) { hideSplash(); showLock().then(function () { begin(r); }); return; }
+  if (store('lock')) PH.markOpen();
+  begin(r);
+}
+function begin(r) {
   var auth = DB.getAuth();
   if (r && r.pick) { chosen = { pick: r.pick, picked: r.picked || [] }; if (r.error && DB.tokenValid()) r = null; }
   if (auth && auth.token && DB.broadToken()) { auth.exp = 0; DB.setAuth(auth); store('narrowing', true); } // signed in before 2.5: ask again, for less
@@ -320,6 +329,60 @@ function boot() {
     store('silentAt', Date.now()); DB.login({ silent: true }); return;
   }
   startApp();
+}
+
+/* ---- lock: the phone's fingerprint, face or screen-lock check before anything is shown ---- */
+var lockDone = null;
+function coverUp() {
+  if ($('lock')) return;
+  var el = document.createElement('section'); el.id = 'lock'; el.setAttribute('role', 'dialog'); el.setAttribute('aria-label', 'Hisaab is locked');
+  el.innerHTML = '<div class="login"><div class="logo">' + LOGO + '</div><h1>Hisaab</h1><div data-lk></div></div>';
+  document.body.appendChild(el); $('app').inert = true;
+  if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
+}
+function uncover() { var el = $('lock'); if (el) el.remove(); $('app').inert = false; }
+/** Covers the app until the phone confirms its owner. Resolves once unlocked. */
+function showLock() {
+  coverUp(); PH.forget();
+  var box = $('lock').querySelector('[data-lk]'), busy = false;
+  return new Promise(function (ok) {
+    lockDone = ok;
+    function ask() {
+      if (busy) return; busy = true;
+      PH.verify(store('lock')).then(function () { busy = false; haptic(); lockDone = null; PH.markOpen(); uncover(); ok(); }, function () { busy = false; draw('Not unlocked. Try again.'); });
+    }
+    function draw(msg) {
+      if (!$('lock')) return;
+      box.innerHTML = '<p>Use your fingerprint, face or screen lock to open Hisaab.</p><button class="btn filled rp" id="lkGo" style="margin-top:20px">' + ic('lock') + 'Unlock</button>' + (msg ? '<div class="body-m muted" style="margin-top:12px" role="status">' + msg + '</div>' : '') + '<div style="margin-top:28px"><button class="textbtn rp label-l" id="lkOut">Can’t unlock?</button></div>';
+      $('lkGo').onclick = ask;
+      $('lkOut').onclick = function () {
+        var n = (store('queue') || []).length;
+        box.innerHTML = '<p><b>Sign out and start again?</b><br>This turns the lock off. Your synced expenses stay in your Google Sheet, and you’ll sign in with Google again.' + (n ? '<br><br><b>' + n + ' unsynced entr' + (n > 1 ? 'ies' : 'y') + ' on this phone will be lost.</b>' : '') + '</p><div class="actions-row" style="padding:16px 0 0;justify-content:center"><button class="btn tonal rp" id="lkBack">Go back</button><button class="btn danger rp" id="lkYes">Sign out</button></div>';
+        $('lkBack').onclick = function () { draw(); }; $('lkYes').onclick = signOut;
+      };
+    }
+    draw(); ask();
+  });
+}
+document.addEventListener('visibilitychange', function () {
+  if (!store('lock') || lockDone) return;
+  if (document.visibilityState === 'hidden') { PH.markOpen(); coverUp(); }           // also hides the amounts in the list of recent apps
+  else if ($('lock')) { if (PH.stillOpen()) { PH.markOpen(); uncover(); } else showLock(); }
+});
+window.addEventListener('pagehide', function () { if (store('lock') && !lockDone) PH.markOpen(); });
+function toggleLock() {
+  var on = store('lock');
+  if (on) { PH.verify(on).then(function () { store('lock', null); PH.forget(); haptic(); snack('Lock turned off'); }, function () { snack('The lock is still on'); }); return; }
+  PH.lockReady().then(function (yes) {
+    if (!yes) { dialog('No screen lock found', 'Set up a fingerprint, face or screen lock in your phone’s settings first, then turn this on. It isn’t available in every browser.', [{ label: 'OK' }]); return; }
+    PH.enroll(S.user && S.user.email).then(function (rec) { store('lock', rec); PH.markOpen(); haptic(); snack('Lock is on. Hisaab will ask each time you open it.'); }, function () { snack('The lock wasn’t turned on'); });
+  });
+}
+function signOut() {
+  DB.logout();
+  ['sheets', 'active', 'queue', 'seenRequests', 'silentAt', 'country', 'invite', 'narrowing', 'lock', 'remind', 'remindAsked'].forEach(function (k) { store(k, null); });
+  S.sheets.forEach(function (s) { store('cache.' + s.id, null); });
+  PH.forget(); PH.remindOff().then(function () { location.reload(); });
 }
 
 function showIntro() {
@@ -355,14 +418,30 @@ function showLogin(msg, consent) {
   var el = document.createElement('section'); el.className = 'flow'; el.id = 'loginFlow';
   el.innerHTML = '<div class="login"><div class="logo">' + LOGO + '</div><h1>Hisaab</h1>' +
     '<p>Sign in with Google. Hisaab keeps your expenses in a Google Sheet in <b>your own</b> Google Drive — only you and the people you share with can see it.</p>' +
-    '<button class="gbtn rp" id="gSignIn">' + GOOGLE_G + 'Continue with Google</button>' +
+    '<button class="gbtn rp" id="gSignIn">' + GOOGLE_G + 'Continue with Google</button><button class="textbtn rp label-l" id="whyBtn" style="margin-top:8px">Why is sign-in required?</button>' +
     (msg ? '<div class="err"' + (/asks Google for less/.test(msg) ? ' style="color:inherit"' : '') + '>' + esc(msg) + '</div>' : '') +
     '<div class="fine">Google may show “Google hasn’t verified this app”. Hisaab is a personal app, so tap <b>Advanced → Go to Hisaab</b>. Hisaab can only open the sheets it makes or you choose for it, never the rest of your Drive.<br><br><a href="privacy.html" style="color:inherit">Privacy</a></div></div>';
   document.body.appendChild(el);
   $('gSignIn').onclick = function () { haptic(); DB.login({ consent: !!consent }); };
+  $('whyBtn').onclick = function () { haptic(); showWhy(consent); };
+}
+function showWhy(consent) {
+  var el = document.createElement('section'); el.className = 'flow'; el.id = 'whyFlow';
+  var li = function (icon, t, x) { return '<div class="why-li"><div class="avatar">' + ic(icon) + '</div><div><div class="title-m">' + t + '</div><div class="body-m muted">' + x + '</div></div></div>'; };
+  el.innerHTML = '<header class="appbar"><button class="iconbtn rp on-surface" id="whyX" aria-label="Back">' + ic('back') + '</button><div class="title title-l" style="padding-left:4px">Why sign in?</div></header>' +
+    '<div class="scroller"><div class="why"><p class="body-l">Hisaab has no server or database of its own, so your entries need somewhere to live. That place is a Google Sheet in <b>your own Google account</b>. Signing in lets Hisaab save them there.</p>' +
+    li('sheet', 'Saved in your Google Sheet', 'Every entry goes straight from your phone to your sheet. Open it in Google Sheets any time.') +
+    li('lock', 'Your data stays with you', 'Only you and the people you share your sheet with can see it.') +
+    li('eye', 'Hisaab doesn’t collect your information', 'No ads and no tracking. We only receive something if you write to us through Contact us.') +
+    li('check', 'Only the sheets you use here', 'Hisaab can open the sheets it makes or you choose for it, never the rest of your Google Drive.') +
+    '</div></div><div class="page-foot" style="text-align:center"><button class="gbtn rp" id="whyGo" style="margin-top:0">' + GOOGLE_G + 'Continue with Google</button><div style="margin-top:8px"><a class="body-s muted" href="privacy.html">Read the privacy policy</a></div></div>';
+  document.body.appendChild(el);
+  $('whyX').onclick = function () { el.remove(); };
+  $('whyGo').onclick = function () { haptic(); DB.login({ consent: !!consent }); };
 }
 
 function startApp(offline) {
+  PH.remindReady().then(function (ok) { S.remindOk = ok; var r = store('remind'); if (ok && r && r.on) { if (PH.allowed()) PH.writeNote(r); } if (ok) renderHome(); });
   var a = DB.getAuth() || {};
   S.user = { email: a.email, name: a.name, picture: a.picture };
   loadCache();
@@ -492,7 +571,7 @@ function acceptMonth(d) {
   });
   // the month list shows the same figures as the month itself
   var info = tabInfo(d.tab); if (info && !d.isSummary) d.summary.forEach(function (x) { if (/income/i.test(x.label)) info.income = x.value; else if (/expense/i.test(x.label)) info.expenses = x.value; else if (/hand|balance/i.test(x.label)) info.inHand = x.value; });
-  d.viewedAt = Date.now();
+  d.viewedAt = Date.now(); if (!d.isSummary) noteSpending(d.entries || []);
   S.months[d.tab] = d;
 }
 var loadSeq = 0;
@@ -619,14 +698,47 @@ function openLost() {
 pullToRefresh($('homeScroll'), $('ptr-home'), function () { return Promise.all([loadActive(), checkRequests()]); });
 $('homeScroll').addEventListener('scroll', function () { $('homeBar').classList.toggle('lifted', $('homeScroll').scrollTop > 4); }, { passive: true });
 $('homeRefresh').onclick = function () { loadActive(); checkRequests(); };
-$('homeInsights').onclick = function () {
+$('homeInsights').onclick = function () { openStory(null); };
+/** period: nothing for all time, or { m: [from, to] } to open on those months. */
+function openStory(period) {
   if (!S.activeId || !S.t) { snack(S.loading ? 'Still loading your sheet — try again in a moment' : 'Connect or create a sheet first'); return; }
   haptic();
   var id = S.activeId;
   window.HisaabInsights.open({
-    pushPage: pushPage, esc: esc, money: money, ic: ic, cic: cic, catIcon: catIcon, haptic: haptic, now: nowKey, today: today, sym: CUR.sym, dec: CUR.dec, dialog: dialog, closeOverlay: closeOverlay,
+    pushPage: pushPage, esc: esc, money: money, ic: ic, cic: cic, catIcon: catIcon, haptic: haptic, now: nowKey, today: today, sym: CUR.sym, dec: CUR.dec, dialog: dialog, closeOverlay: closeOverlay, period: period,
     cats: function () { return categoryNames(currentName()); },
     fetch: function () { return guard(DB.tabs(id)).then(function (t) { return guard(DB.allEntries(id, t)); }); }
+  });
+}
+/** After a new month is made: offer the charts of the month before it, if anything was spent in it. */
+function offerStory(newKey) {
+  var m = S.t && S.t.months.filter(function (x) { return x.key && x.key < newKey; }).sort(function (a, b) { return b.key - a.key; })[0];
+  if (!m || !(Number(m.expenses) > 0) || $('overlay').children.length) return;
+  dialog('Your ' + MONTHS[m.key % 100 - 1] + ' summary is ready', 'See where your money went in ' + esc(m.name) + ', with charts.', [{ label: 'Skip' }, { label: 'Check it out', run: function () { openStory({ m: [m.key, m.key] }); } }]);
+}
+$('homeSearch').onclick = function () {
+  if (!S.activeId || !S.t || S.locked === S.activeId) { snack(S.loading ? 'Still loading your sheet — try again in a moment' : S.locked ? 'Confirm your sheet first' : 'Connect or create a sheet first'); return; }
+  haptic();
+  var id = S.activeId;
+  window.HisaabSearch.open({
+    pushPage: pushPage, esc: esc, money: money, ic: ic, haptic: haptic, row: entryRow, cur: function () { return CUR; },
+    fetch: function () { return guard(DB.allEntries(id, S.t)); },
+    months: function () { return S.t ? S.t.months.map(function (m) { return m.name; }) : []; },
+    saved: function () { return Object.keys(S.months).filter(function (n) { return !S.months[n].isSummary; }).map(function (n) { return { name: n, entries: S.months[n].entries || [] }; }); },
+    waiting: function () { return queue.filter(function (q) { return q.sheetId === id; }).map(function (q) { return Object.assign({ pending: true, local: true }, q); }); },
+    openEntry: function (e) {
+      if (e.pending) { openDetail(e); return Promise.resolve(); }
+      var same = function () {
+        var l = entriesFor(e.tab), eq = function (x) { return x.category === e.category && Number(x.amount) === Number(e.amount) && (x.comment || '') === e.comment && x.date === e.date; };
+        return l.filter(function (x) { return x.row === e.row && eq(x); })[0] || l.filter(eq)[0];
+      };
+      var d = S.months[e.tab], fresh = d && Date.now() - (d.fetchedAt || 0) < 20000;
+      return (fresh ? Promise.resolve() : loadMonth(e.tab)).then(function () {
+        if (!findPage('search')) return;
+        var hit = S.months[e.tab] && same();
+        if (hit) openDetail(hit); else snack(S.months[e.tab] ? 'That entry has changed in the sheet' : 'Couldn’t open it. Check your connection.');
+      });
+    }
   });
 };
 $('askFab').onclick = function () {
@@ -692,6 +804,7 @@ function renderHome() {
     html += '<div class="banner" style="margin-top:12px">' + ic('info') + '<div class="body-m">It’s ' + MONTHS[nowKey() % 100 - 1] + ' — entries still go to ' + esc(cur) + ' until you create ' + esc(keyName(next.key)) + '.</div></div>';
   }
   var addOk = hasMonth && canEdit(), createOk = !a || canEdit();
+  if (addOk && S.remindOk && !store('remindAsked') && !store('remind')) html += '<div class="banner" style="margin-top:12px;flex-wrap:wrap">' + ic('bell') + '<div class="body-m" style="flex:1 1 200px">Want a reminder if nothing is added for 5 days?</div><div class="nudge"><button class="textbtn rp" id="remNo" style="color:inherit">No thanks</button><button class="textbtn rp" id="remYes" style="color:inherit">Turn on</button></div></div>';
   html += '<div class="actionlist">' +
     '<button class="action primary rp" id="actAdd"' + (addOk ? '' : ' disabled') + '><div class="aic">' + ic('plus') + '</div><div class="txt"><div class="title-m">Add entry</div>' +
       (addOk ? '<div class="body-m">Category, amount and comments → ' + esc(cur) + '</div>' : '<div class="lockhint">' + ic('lock') + (a && !canEdit() ? 'You have view-only access' : 'Create a sheet for this month first') + '</div>') + '</div>' + ic('chevron', 'chev') + '</button>' +
@@ -741,6 +854,8 @@ function bindHome() {
   if ((t = $('invDrop'))) t.onclick = function () { S.invite = null; store('invite', null); renderHome(); };
   if ((t = $('ownChoose'))) t.onclick = function () { choose('connect'); };
   if ((t = $('ownerLine'))) t.onclick = openDrawer;
+  if ((t = $('remYes'))) t.onclick = toggleRemind;
+  if ((t = $('remNo'))) t.onclick = function () { store('remindAsked', true); renderHome(); snack('You can turn it on later in the menu'); };
 }
 /** How many recent entries Home lists. Remembered on this phone. */
 var HOME_COUNTS = [5, 10, 20, 50, 100];
@@ -770,9 +885,30 @@ function entryRow(e, id) {
     '<div class="trail title-m num">' + money(e.amount) + (e.pending ? '<span class="pendingdot">' + ic('sync') + '</span>' : '') + '</div></button>';
 }
 
+/* ================= REMINDER ================= */
+/** Keeps the time of the newest entry anyone has added, as far as this phone has seen. */
+function noteSpending(list, now) {
+  var r = store('remind'), last = now || 0, top = Date.now(); if (!r || !r.on) return;
+  list.forEach(function (e) { var at = e.addedBy && e.addedBy.at ? new Date(e.addedBy.at.replace(' ', 'T')).getTime() : new Date(e.date + 'T12:00').getTime(); if (at > last && at <= top) last = at; });
+  if (last > (r.last || 0)) { r.last = last; store('remind', r); PH.writeNote(r); }
+}
+function toggleRemind() {
+  var r = store('remind');
+  if (r && r.on && PH.allowed()) { store('remind', null); PH.remindOff(); snack('Reminders turned off'); return; }
+  if (!S.remindOk) { dialog('Reminders need Android', 'Reminders work when Hisaab is installed on an Android phone with Chrome. Open Hisaab in Chrome, tap the ⋮ menu, then <b>Add to Home screen</b>. iPhones don’t let web apps do this yet.', [{ label: 'OK' }]); return; }
+  var rec = { on: true, last: Date.now() };
+  PH.remindOn(rec.last).then(function (ok) {
+    store('remindAsked', true);
+    if (ok === true) { store('remind', rec); haptic(); snack('Reminders are on'); }
+    else if (ok === 'blocked') dialog('Notifications are off', 'Allow notifications for Hisaab in your phone’s settings, then turn reminders on again.', [{ label: 'OK' }]);
+    else dialog('Install Hisaab first', 'Reminders work once Hisaab is on your home screen. In Chrome, tap the ⋮ menu, then <b>Add to Home screen</b>, and open Hisaab from there. If it’s already installed, use it for a day or two and try again.', [{ label: 'OK' }]);
+    renderHome();
+  });
+}
+
 /* ================= DRAWER ================= */
 function openDrawer() {
-  var u = S.user || {}, a = active(), n = newRequestCount();
+  var u = S.user || {}, a = active(), n = newRequestCount(), remOn = !!((store('remind') || {}).on && PH.allowed());
   var pic = u.picture ? '<img src="' + esc(u.picture) + '" alt="" referrerpolicy="no-referrer">' : esc(initials(u.name));
   var sheetsHtml = S.sheets.map(function (s) {
     return '<button class="ditem rp' + (s.id === S.activeId ? ' on' : '') + '" data-sheet="' + esc(s.id) + '">' + ic(s.role === 'owner' ? 'sheet' : 'users') +
@@ -783,6 +919,8 @@ function openDrawer() {
     (S.sheets.length ? '<div class="sect title-s">Expense sheets</div>' + sheetsHtml + '<hr>' : '') +
     '<button class="ditem rp" id="dTheme">' + ic(isDark() ? 'moon' : 'sun') + '<span class="lbl">Dark theme</span><span class="switch' + (isDark() ? ' on' : '') + '"></span></button>' +
     '<button class="ditem rp" id="dColor">' + ic('palette') + '<span class="lbl">App color<span class="sub">' + esc(colorName()) + '</span></span><span class="swatch" style="background:var(--primary)"></span></button>' +
+    '<button class="ditem rp" id="dLock" role="switch" aria-checked="' + !!store('lock') + '">' + ic('lock') + '<span class="lbl">App lock<span class="sub">Fingerprint or face to open</span></span><span class="switch' + (store('lock') ? ' on' : '') + '"></span></button>' +
+    (a && canEdit() ? '<button class="ditem rp" id="dRemind" role="switch" aria-checked="' + remOn + '">' + ic('bell') + '<span class="lbl">Reminders<span class="sub">After 5 days with no entries</span></span><span class="switch' + (remOn ? ' on' : '') + '"></span></button>' : '') +
     (!a || isOwner() ? '<button class="ditem rp" id="dCountry">' + ic('globe') + '<span class="lbl">Country and currency<span class="sub">' + esc((CUR.rec && (CO.find(CUR.rec.country) || [])[1] ? CO.find(CUR.rec.country)[1] + ' · ' : '') + CUR.name) + '</span></span></button>' : '') +
     (a ? '<button class="ditem rp" id="dTrash">' + ic('del') + '<span class="lbl">Trash<span class="sub">Deleted entries from the last 30 days</span></span></button>' : '') +
     '<button class="ditem rp" id="dShare"' + (a && isOwner() ? '' : ' disabled style="opacity:.45"') + '>' + ic('share') + '<span class="lbl">Share your expenses<span class="sub">' + (a && isOwner() ? 'With a friend or relative' : a ? 'Only the owner can share' : 'Create your first month first') + '</span></span></button>' +
@@ -801,6 +939,8 @@ function openDrawer() {
   });
   $('dTheme').onclick = function () { store('theme', isDark() ? 'light' : 'dark'); applyTheme(); haptic(); openDrawer(); };
   $('dColor').onclick = function () { closeOverlay(); openTheme(); };
+  $('dLock').onclick = function () { closeOverlay(); toggleLock(); };
+  if ($('dRemind')) $('dRemind').onclick = function () { closeOverlay(); toggleRemind(); };
   if ($('dCountry')) $('dCountry').onclick = function () { closeOverlay(); openCountry(); };
   if ($('dTrash')) $('dTrash').onclick = function () { closeOverlay(); openTrash(); };
   $('dShare').onclick = function () { if (!(a && isOwner())) return; closeOverlay(); openShare(); };
@@ -812,10 +952,7 @@ function openDrawer() {
     closeOverlay();
     dialog('Sign out?', 'Expenses already synced stay in your Google Sheet.' + (queue.length ? '<br><br><b>' + queue.length + ' unsynced entr' + (queue.length > 1 ? 'ies' : 'y') + ' on this phone will be lost.</b>' : ''),
       [{ label: 'Cancel' }, { label: 'Sign out', danger: true, run: function () {
-        DB.logout();
-        ['sheets', 'active', 'queue', 'seenRequests', 'silentAt', 'country', 'invite', 'narrowing'].forEach(function (k) { store(k, null); });
-        S.sheets.forEach(function (s) { store('cache.' + s.id, null); });
-        location.reload();
+        signOut();
       } }]);
   };
 }
@@ -959,7 +1096,9 @@ function renderPicker(el) {
   body.innerHTML = html + '<div style="height:24px"></div>';
   Array.prototype.forEach.call(body.querySelectorAll('[data-m]'), function (b) { b.onclick = function () { openMonth(b.getAttribute('data-m')); }; });
 }
+function syncSearch(name) { var p = findPage('search'), d = S.months[name]; if (p && d && !d.isSummary) p.el._sync(name, d.entries || []); }
 function refreshOpenPages() {
+  if (currentName()) syncSearch(currentName());
   pageStack.forEach(function (p) {
     if (p.name === 'picker') renderPicker(p.el);
     if (p.name === 'month') renderMonth(p.el);
@@ -991,6 +1130,7 @@ function openMonth(name, view) {
 }
 function setLoading(el, on) { var l = el.querySelector('[data-loading]'); if (l) l.classList.toggle('hidden', !on); }
 function refreshOpenMonth(name, err) {
+  if (!err) syncSearch(name);
   pageStack.forEach(function (p) { if (p.name === 'month' && p.el._st.name === name) { p.el._st.error = err || null; setLoading(p.el, false); renderMonth(p.el); if (err) snack(err); } });
 }
 function renderMonth(el) {
@@ -1241,7 +1381,7 @@ function openAdd(opts) {
     if (ed) { saveEdit(ed, { tab: target, category: chosen, amount: a, comment: com.value.trim(), date: date.value || ed.date || today() }); return; }
     var by = { name: (S.user && S.user.name) || '', email: (S.user && S.user.email) || '' };
     var entry = { id: 'q' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7), sheetId: S.activeId, tab: target, tabId: (tabInfo(target) || {}).sheetId, category: chosen, amount: a, comment: com.value.trim(), date: date.value || today(), by: by, addedBy: { name: by.name, email: by.email, at: '' } };
-    queue = store('queue') || []; queue.push(entry); store('queue', queue);
+    queue = store('queue') || []; queue.push(entry); store('queue', queue); noteSpending([], Date.now());
     popPage(); renderHome(); refreshOpenMonth(target);
     snack(money(a) + ' added to ' + target + ' · ' + chosen);
     flushQueue();
@@ -1319,7 +1459,7 @@ function openCreate() {
       return guard(DB.fileInfo(id)).then(function (fi) { addSheetFromFile(fi, 'owner'); S.activeId = id; saveSheets(); return id; });
     });
     p.then(function (id) { return guard(DB.createMonth(id, { year: st.year, month: st.month, income: incVal, hidePrevious: st.hide })); })
-      .then(function (r) { haptic(); popPage(); snack(r.created + ' is ready', 'Open', function () { openMonth(r.created); }); S.t = null; return loadActive(); })
+      .then(function (r) { haptic(); popPage(); snack(r.created + ' is ready', 'Open', function () { openMonth(r.created); }); S.t = null; return loadActive().then(function () { offerStory(st.year * 100 + st.month); }); })
       .catch(function (e) { btn.disabled = false; render(); if (!e.auth) snack('Couldn’t create: ' + e.message); });
   };
 }

@@ -1,10 +1,37 @@
 /* Hisaab service worker: app shell offline, never caches Google API calls */
-var CACHE = 'hisaab-202612291030';
-var SHELL = ['./', 'index.html', 'app.css?v=202612291030', 'icons.js?v=202612291030', 'countries.js?v=202612291030', 'db.js?v=202612291030', 'insights.js?v=202612291030', 'ask.js?v=202612291030', 'contact.js?v=202612291030', 'app.js?v=202612291030', 'manifest.webmanifest',
+var CACHE = 'hisaab-202612301300';
+var SHELL = ['./', 'index.html', 'app.css?v=202612301300', 'icons.js?v=202612301300', 'countries.js?v=202612301300', 'db.js?v=202612301300', 'insights.js?v=202612301300', 'ask.js?v=202612301300', 'contact.js?v=202612301300', 'phone.js?v=202612301300', 'search.js?v=202612301300', 'app.js?v=202612301300', 'manifest.webmanifest',
   'icons/icon-192.png', 'icons/icon-512.png', 'img/welcome-home.jpg', 'img/welcome-add.jpg', 'img/welcome-month.jpg', 'img/welcome-share.jpg'];
+/* ---- the reminder: the page leaves a note of the last entry it saw; nothing here reads the sheet or goes online ---- */
+var BOX = 'hisaab-remind', NOTE = '/hisaab-remind-note', SHOWN = '/hisaab-remind-shown', QUIET = 5 * 864e5;
+var LINES = [
+  ['No spending, or not telling me?', 'Nothing added for a few days. Just checking in.'],
+  ['Is your wallet on holiday?', 'If a few expenses slipped by, now’s a good time to add them.'],
+  ['It’s quiet in here', 'No entries lately. Got a minute to add what you spent?'],
+  ['Did you spend something?', 'Your sheet hasn’t heard from you in a while. Tap to catch up.']
+];
+function readNote(c, k) { return c.match(k).then(function (r) { return r ? r.json() : null; }); }
+function remind() {
+  return caches.has(BOX).then(function (has) { return has ? caches.open(BOX) : null; }).then(function (c) {
+    if (!c) return;
+    return Promise.all([readNote(c, NOTE), readNote(c, SHOWN), self.clients.matchAll({ type: 'window' })]).then(function (x) {
+      var note = x[0], was = x[1] || { at: 0, i: -1 }, now = Date.now(), hr = new Date().getHours();
+      if (!note || !note.on || !note.last || now - Math.max(note.last, was.at) < QUIET) return;
+      if (x[2].some(function (w) { return w.visibilityState === 'visible'; })) return;
+      var i = Math.floor(Math.random() * (LINES.length - (was.i >= 0 ? 1 : 0))); if (was.i >= 0 && i >= was.i) i++; // never the same line twice in a row
+      return self.registration.showNotification(LINES[i][0], { body: LINES[i][1], tag: 'hisaab-remind', icon: 'icons/icon-192.png', badge: 'icons/badge-96.png', silent: hr < 8 || hr >= 22 })
+        .then(function () { return c.put(SHOWN, new Response(JSON.stringify({ at: now, i: i }))); });
+    });
+  });
+}
+self.addEventListener('periodicsync', function (e) { if (e.tag === 'hisaab-remind') e.waitUntil(remind()); });
+self.addEventListener('notificationclick', function (e) {
+  e.notification.close();
+  e.waitUntil(self.clients.matchAll({ type: 'window' }).then(function (ws) { var w = ws.filter(function (x) { return x.url.indexOf(self.registration.scope) === 0; })[0]; return w ? w.focus() : self.clients.openWindow('./'); }));
+});
 self.addEventListener('install', function (e) { e.waitUntil(caches.open(CACHE).then(function (c) { return c.addAll(SHELL); }).then(function () { return self.skipWaiting(); })); });
 self.addEventListener('activate', function (e) {
-  e.waitUntil(caches.keys().then(function (ks) { return Promise.all(ks.filter(function (k) { return k !== CACHE; }).map(function (k) { return caches.delete(k); })); }).then(function () { return self.clients.claim(); }));
+  e.waitUntil(caches.keys().then(function (ks) { return Promise.all(ks.filter(function (k) { return k !== CACHE && k !== BOX; }).map(function (k) { return caches.delete(k); })); }).then(function () { return self.clients.claim(); }));
 });
 self.addEventListener('fetch', function (e) {
   var u = new URL(e.request.url);
