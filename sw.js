@@ -1,6 +1,6 @@
 /* Hisaab service worker: app shell offline, never caches Google API calls */
-var CACHE = 'hisaab-202612301700';
-var SHELL = ['./', 'index.html', 'app.css?v=202612301700', 'icons.js?v=202612301700', 'countries.js?v=202612301700', 'db.js?v=202612301700', 'insights.js?v=202612301700', 'ask.js?v=202612301700', 'contact.js?v=202612301700', 'phone.js?v=202612301700', 'search.js?v=202612301700', 'app.js?v=202612301700', 'manifest.webmanifest',
+var CACHE = 'hisaab-202612301745';
+var SHELL = ['./', 'index.html', 'app.css?v=202612301745', 'icons.js?v=202612301745', 'countries.js?v=202612301745', 'db.js?v=202612301745', 'insights.js?v=202612301745', 'ask.js?v=202612301745', 'contact.js?v=202612301745', 'phone.js?v=202612301745', 'search.js?v=202612301745', 'app.js?v=202612301745', 'manifest.webmanifest',
   'icons/icon-192.png', 'icons/icon-512.png', 'img/welcome-home.jpg', 'img/welcome-add.jpg', 'img/welcome-month.jpg', 'img/welcome-share.jpg'];
 /* ---- the reminder: the page leaves a note of the last entry it saw; nothing here reads the sheet or goes online ---- */
 var BOX = 'hisaab-remind', NOTE = '/hisaab-remind-note', SHOWN = '/hisaab-remind-shown', QUIET = 5 * 864e5;

@@ -3,7 +3,7 @@
 'use strict';
 var DB = window.HisaabDB;
 var ICONS = window.HISAAB_ICONS.ui, CAT_ICONS = window.HISAAB_ICONS.cats;
-var APP_VERSION = '2.7';
+var APP_VERSION = '2.7.1';
 var CO = window.HisaabCountries;
 var MONTHS = DB.MONTHS;
 var PH = window.HisaabPhone;
@@ -441,7 +441,7 @@ function showWhy(consent) {
   var li = function (icon, t, x) { return '<div class="why-li"><div class="avatar">' + ic(icon) + '</div><div><div class="title-m">' + t + '</div><div class="body-m muted">' + x + '</div></div></div>'; };
   el.innerHTML = '<header class="appbar"><button class="iconbtn rp on-surface" id="whyX" aria-label="Back">' + ic('back') + '</button><div class="title title-l" style="padding-left:4px">Why sign in?</div></header>' +
     '<div class="scroller"><div class="why"><p class="body-l">Hisaab has no server or database of its own, so your entries need somewhere to live. That place is a Google Sheet in <b>your own Google account</b>. Signing in lets Hisaab save them there.</p>' +
-    li('sheet', 'Saved in your Google Sheet', 'Every entry goes straight from your phone to your sheet. Open it in Google Sheets any time.') +
+    li('sheet', 'Saved in your Google Sheet', 'Every entry goes straight from your phone to your own Google account.') +
     li('lock', 'Your data stays with you', 'Only you and the people you share your sheet with can see it.') +
     li('eye', 'Hisaab doesn’t collect your information', 'No ads and no tracking. We only receive something if you write to us through Contact us.') +
     li('check', 'Only the sheets you use here', 'Hisaab can open the sheets it makes or you choose for it, never the rest of your Google Drive.') +
@@ -930,7 +930,6 @@ function openDrawer() {
   $('overlay').innerHTML = '<div class="drawer-scrim" id="dScrimD"></div><nav class="drawer" role="dialog" aria-label="Menu">' +
     '<div class="who"><div class="pic">' + pic + '</div><div class="txt"><div class="title-m">' + esc(u.name || 'Signed in') + '</div><div class="body-s muted">' + esc(u.email || '') + '</div></div></div>' +
     (S.sheets.length ? '<div class="sect title-s">Expense sheets</div>' + sheetsHtml : '') +
-    (a ? '<a class="ditem rp" id="dOpenSheet" href="https://docs.google.com/spreadsheets/d/' + esc(a.id) + '/edit" target="_blank" rel="noopener">' + ic('open') + '<span class="lbl">Open in Google Sheets</span></a>' : '') +
     (S.sheets.some(function (s) { return s.role === 'owner'; }) ? '' : '<button class="ditem rp" id="dConnect">' + ic('link') + '<span class="lbl">Connect an existing sheet</span></button>') +
     '<div class="sect title-s">Sharing and trash</div>' +
     '<button class="ditem rp" id="dShare"' + (a && isOwner() ? '' : ' disabled style="opacity:.45"') + '>' + ic('share') + '<span class="lbl">Share your expenses<span class="sub">' + (a && isOwner() ? 'With a friend or relative' : a ? 'Only the owner can share' : 'Create your first month first') + '</span></span></button>' +
