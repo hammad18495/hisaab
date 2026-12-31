@@ -3,7 +3,7 @@
 'use strict';
 var DB = window.HisaabDB;
 var ICONS = window.HISAAB_ICONS.ui, CAT_ICONS = window.HISAAB_ICONS.cats;
-var APP_VERSION = '2.8';
+var APP_VERSION = '2.8.1';
 var CO = window.HisaabCountries;
 var MONTHS = DB.MONTHS;
 var PH = window.HisaabPhone;
@@ -943,8 +943,7 @@ function openDrawer() {
     (a ? '<button class="ditem rp" id="dTrash">' + ic('del') + '<span class="lbl">Trash<span class="sub">Deleted entries from the last 30 days</span></span></button>' : '') +
     '<div class="sect title-s">Settings</div>' +
     '<button class="ditem rp" id="dLang" aria-label="' + (LANG.ur ? 'Language: Urdu. Switch to English' : 'Language: English. Switch to Urdu') + '">' + ic('language') + '<span class="lbl">Language</span><span class="langsw" translate="no" aria-hidden="true"><span lang="en"' + (LANG.ur ? '' : ' class="on"') + '>English</span><span lang="ur"' + (LANG.ur ? ' class="on"' : '') + '>اردو</span></span></button>' +
-    '<button class="ditem rp" id="dTheme">' + ic(isDark() ? 'moon' : 'sun') + '<span class="lbl">Dark theme</span><span class="switch' + (isDark() ? ' on' : '') + '"></span></button>' +
-    '<button class="ditem rp" id="dColor">' + ic('palette') + '<span class="lbl">App color<span class="sub">' + esc(colorName()) + '</span></span><span class="swatch" style="background:var(--primary)"></span></button>' +
+    '<button class="ditem rp" id="dColor">' + ic('palette') + '<span class="lbl">Theme and color<span class="sub">' + ({ light: 'Light', dark: 'Dark' }[store('theme')] || 'Same as phone') + ' · ' + esc(colorName()) + '</span></span><span class="swatch" style="background:var(--primary)"></span></button>' +
     '<button class="ditem rp" id="dLock" role="switch" aria-checked="' + !!store('lock') + '">' + ic('lock') + '<span class="lbl">App lock<span class="sub">Fingerprint or face to open</span></span><span class="switch' + (store('lock') ? ' on' : '') + '"></span></button>' +
     (a && canEdit() ? '<button class="ditem rp" id="dRemind" role="switch" aria-checked="' + remOn + '">' + ic('bell') + '<span class="lbl">Reminders<span class="sub">After 5 days with no entries</span></span><span class="switch' + (remOn ? ' on' : '') + '"></span></button>' : '') +
     (!a || isOwner() ? '<button class="ditem rp" id="dCountry">' + ic('globe') + '<span class="lbl">Country and currency<span class="sub">' + esc((CUR.rec && (CO.find(CUR.rec.country) || [])[1] ? CO.find(CUR.rec.country)[1] + ' · ' : '') + CUR.name) + '</span></span></button>' : '') +
@@ -959,7 +958,6 @@ function openDrawer() {
     b.onclick = function () { switchSheet(b.getAttribute('data-sheet')); closeOverlay(); };
   });
   $('dLang').onclick = switchLanguage;
-  $('dTheme').onclick = function () { store('theme', isDark() ? 'light' : 'dark'); applyTheme(); haptic(); openDrawer(); };
   $('dColor').onclick = function () { closeOverlay(); openTheme(); };
   $('dLock').onclick = function () { closeOverlay(); toggleLock(); };
   if ($('dRemind')) $('dRemind').onclick = function () { closeOverlay(); toggleRemind(); };
@@ -1722,12 +1720,12 @@ function cleanTrash() {
 /* ================= APP COLOR ================= */
 function colorName() { var c = store('color') || ''; return (COLORS.filter(function (x) { return x[0] === c; })[0] || COLORS[0])[1]; }
 function openTheme() {
-  var el = pushPage('<header class="appbar"><button class="iconbtn rp on-surface" data-back aria-label="Back"><svg class="i" data-i="back"></svg></button><div class="title title-l" style="padding-inline-start:4px">Theme</div></header><div class="scroller"><div data-body></div></div>', { name: 'theme' });
+  var el = pushPage('<header class="appbar"><button class="iconbtn rp on-surface" data-back aria-label="Back"><svg class="i" data-i="back"></svg></button><div class="title title-l" style="padding-inline-start:4px">Theme and color</div></header><div class="scroller"><div data-body></div></div>', { name: 'theme' });
   function draw() {
     var mode = store('theme') || '', col = store('color') || '';
     el.querySelector('[data-body]').innerHTML = '<div class="section-h"><div class="title-s">Brightness</div></div><div class="modes" role="radiogroup" aria-label="Brightness">' + [['', 'Same as phone', 'set'], ['light', 'Light', 'sun'], ['dark', 'Dark', 'moon']].map(function (m) {
       return '<button class="rp label-l' + (m[0] === mode ? ' on' : '') + '" role="radio" aria-checked="' + (m[0] === mode) + '" data-mode="' + m[0] + '">' + (m[2] === 'set' ? ic('phone') : ic(m[2])) + m[1] + '</button>'; }).join('') + '</div>' +
-      '<div class="section-h"><div class="title-s">App color</div></div><div class="colors" role="radiogroup" aria-label="App color">' + COLORS.map(function (c) {
+      '<div class="section-h"><div class="title-s">Color</div></div><div class="colors" role="radiogroup" aria-label="Color">' + COLORS.map(function (c) {
         return '<button class="rp label-l' + (c[0] === col ? ' on' : '') + '" role="radio" aria-checked="' + (c[0] === col) + '" data-col="' + c[0] + '"><span class="dotc" style="background:' + c[2] + '">' + (c[0] === col ? ic('check') : '') + '</span>' + c[1] + '</button>'; }).join('') + '</div>' +
       '<div class="body-s muted" style="padding:16px">This changes Hisaab on this phone only. Overspent amounts and delete buttons stay red.</div>';
     Array.prototype.forEach.call(el.querySelectorAll('[data-mode]'), function (b) { b.onclick = function () { haptic(); store('theme', b.getAttribute('data-mode') || null); applyTheme(); draw(); }; });

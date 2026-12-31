@@ -205,8 +205,8 @@ var DICT = {
   "Language": "زبان",
   "Language: English. Switch to Urdu": "زبان: انگریزی۔ اردو کریں",
   "Language: Urdu. Switch to English": "زبان: اردو۔ انگریزی کریں",
-  "Dark theme": "گہری تھیم",
-  "App color": "ایپ کا رنگ",
+  "Theme and color": "تھیم اور رنگ",
+  "Color": "رنگ",
   "App lock": "ایپ لاک",
   "Fingerprint or face to open": "فنگر پرنٹ یا چہرے سے کھولیں",
   "Reminders": "یاد دہانی",
@@ -303,7 +303,6 @@ var DICT = {
   "It will no longer appear when adding entries or in new months.": "یہ اب اندراج کرتے وقت یا نئے مہینوں میں نظر نہیں آئے گی۔",
   "Start with a letter or number, and don’t use * or ~": "حرف یا نمبر سے شروع کریں، اور * یا ~ استعمال نہ کریں",
   "That word is used by the sheet itself. Choose another name": "یہ لفظ شیٹ خود استعمال کرتی ہے۔ کوئی اور نام چنیں",
-  "Theme": "تھیم",
   "Dark": "گہرا",
   "Light": "ہلکا",
   "Same as phone": "فون جیسی",
@@ -499,6 +498,9 @@ var DICT = {
 };
 var ICON = {"baby":"بچہ","bag":"بیگ","beauty":"بیوٹی","bike":"بائیک","bills":"بل","book":"کتاب","breakfast":"ناشتہ","bus":"بس","car":"گاڑی","card":"کارڈ","cart":"خریداری","cash":"نقدی","charity":"صدقہ","chicken":"چکن","coffee":"کافی","family":"خاندان","fitness":"فٹنس","food":"کھانا","fruit":"پھل","fuel":"پیٹرول","game":"کھیل","gas":"گیس","gift":"تحفہ","gym":"جم","heart":"دل","hospital":"ہسپتال","house":"گھر","husband":"شوہر","internet":"انٹرنیٹ","kids":"بچے","laundry":"لانڈری","loan":"قرض","medical":"دوا","milk":"دودھ","misc":"متفرق","mosque":"مسجد","movie":"فلم","other":"دیگر","party":"پارٹی","pet":"پالتو جانور","phone":"فون","pill":"گولی","pizza":"پیزا","plant":"پودا","power":"بجلی","qurbani":"قربانی","rent":"کرایہ","salon":"سیلون","savings":"بچت","school":"اسکول","shirt":"کپڑے","tag":"ٹیگ","taxi":"ٹیکسی","tools":"اوزار","travel":"سفر","tv":"ٹی وی","water":"پانی","wife":"بیوی","wifi":"وائی فائی","wrench":"پانا"};
 var RULES = [
+  ["Same as phone · {l}", "فون جیسی · $1"],
+  ["Light · {l}", "ہلکا · $1"],
+  ["Dark · {l}", "گہرا · $1"],
   ["Hisaab {n}", "حساب $1"],
   ["Good morning, {x}", "صبح بخیر، $1"],
   ["Good afternoon, {x}", "دوپہر بخیر، $1"],
