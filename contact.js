@@ -49,7 +49,7 @@ function sendFile(d, file) {
 
 function open(H) {
   var esc = H.esc, topic = null, shot = null, busy = false, preview = '';
-  var el = H.pushPage('<header class="appbar"><button class="iconbtn rp on-surface" data-back aria-label="Close"><svg class="i" data-i="close"></svg></button><div class="title title-l" style="padding-left:4px">Contact us</div></header>' +
+  var el = H.pushPage('<header class="appbar"><button class="iconbtn rp on-surface" data-back aria-label="Close"><svg class="i" data-i="close"></svg></button><div class="title title-l" style="padding-inline-start:4px">Contact us</div></header>' +
     '<div class="scroller"><div class="section-h"><div class="title-s" id="ctT">What is it about?</div></div><div class="ct-topics" role="radiogroup" aria-labelledby="ctT">' +
     TOPICS.map(function (t, i) { return '<button class="rp" role="radio" aria-checked="false" data-t="' + i + '">' + H.ic(t[1]) + '<span class="label-l">' + t[0] + '</span></button>'; }).join('') + '</div><div class="ct-err" data-e="topic"></div>' +
     '<div class="section-h"><label class="title-s" for="ctMsg">Your message</label></div><div class="ct-pad"><textarea id="ctMsg" maxlength="3000" rows="6" placeholder="Write your message"></textarea><div class="ct-err" data-e="msg"></div></div>' +

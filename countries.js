@@ -411,7 +411,7 @@ function search(q) {
   q = plain(q).trim(); if (!q) return LIST;
   var hits = [];
   LIST.forEach(function (r) {
-    var n = plain(r[1]), more = plain([r[2], CUR[r[2]][0], r[3] || ''].join(' ')), at = (' ' + n).indexOf(' ' + q);
+    var n = plain(r[1]), more = plain([r[2], CUR[r[2]][0], r[3] || '', window.HisaabLang.country(r)].join(' ')), at = (' ' + n).indexOf(' ' + q);
     var s = n.indexOf(q) === 0 ? 0 : (' ' + more).indexOf(' ' + q) >= 0 && r[3] && (' ' + plain(r[3])).indexOf(' ' + q) >= 0 ? 1 : at >= 0 ? 2 : (' ' + more).indexOf(' ' + q) >= 0 ? 3 : q.length > 2 && n.indexOf(q) >= 0 ? 4 : -1;
     if ((' ' + plain(r[3] || '') + ' ').indexOf(' ' + q + ' ') >= 0) s = -.5; // exactly "UK", "USA", "UAE"
     if (s === 3 && { USD: 'US', GBP: 'GB' }[r[2]] === r[0]) s = 2.5;

@@ -117,7 +117,7 @@ function before(raw, p, now, today) {
 /* ---------- screen ---------- */
 function open(H) {
   var esc = H.esc, money = H.money, still = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
-  var el = H.pushPage('<header class="appbar"><button class="iconbtn rp on-surface" data-back aria-label="Back"><svg class="i" data-i="back"></svg></button><div class="title title-l" style="padding-left:4px">Your money story</div></header>' +
+  var el = H.pushPage('<header class="appbar"><button class="iconbtn rp on-surface" data-back aria-label="Back"><svg class="i" data-i="back"></svg></button><div class="title title-l" style="padding-inline-start:4px">Your money story</div></header>' +
     '<div class="ins-when hidden"><button class="iconbtn rp" data-step="-1">' + H.ic('chevron') + '</button><button class="rp ins-pick" data-pick aria-haspopup="dialog">' + H.ic('cal') + '<span class="title-s" aria-live="polite"></span>' + H.ic('chevron') + '</button><button class="iconbtn rp" data-step="1">' + H.ic('chevron') + '</button></div>' +
     '<div class="scroller" data-ins></div>', { up: true, name: 'insights', onClose: function () { dead = true; } });
   var box = el.querySelector('[data-ins]'), dead = false, raw = null, period = null, visit = 0, when = el.querySelector('.ins-when');
@@ -257,7 +257,7 @@ function open(H) {
 
     if (d.income > 0) {
       var frac = d.total / d.income;
-      h += '<section class="ins-inc rv"><div class="ins-incr"><div><div class="label-l muted">Spent</div><div class="title-l num">' + money(d.total) + '</div></div><div style="text-align:right"><div class="label-l muted">Income</div><div class="title-l num">' + money(d.income) + '</div></div></div><div class="ins-inct' + (frac > 1 ? ' over' : '') + '"><i style="width:' + Math.min(100, frac * 100) + '%"></i></div><div class="body-m muted">' + (frac > 1 ? 'You spent ' + Math.round(frac * 100) + '% of the income in this month’s sheet' : Math.round(frac * 100) + '% of this month’s income is spent') + '</div></section>';
+      h += '<section class="ins-inc rv"><div class="ins-incr"><div><div class="label-l muted">Spent</div><div class="title-l num">' + money(d.total) + '</div></div><div style="text-align:end"><div class="label-l muted">Income</div><div class="title-l num">' + money(d.income) + '</div></div></div><div class="ins-inct' + (frac > 1 ? ' over' : '') + '"><i style="width:' + Math.min(100, frac * 100) + '%"></i></div><div class="body-m muted">' + (frac > 1 ? 'You spent ' + Math.round(frac * 100) + '% of the income in this month’s sheet' : Math.round(frac * 100) + '% of this month’s income is spent') + '</div></section>';
     }
     if (many) h += '<section class="ins-duo rv">' + champ(p ? 'Highest' : 'Highest ever', d.top, 'hi', p) + champ(p ? 'Lowest' : 'Lowest ever', d.low, '', p) + '</section>';
 
@@ -298,7 +298,7 @@ function open(H) {
     var list = day ? d.entries.slice().sort(by('amount')) : d.big;
     h += '<section class="ins-sec rv"><h3>' + (day ? 'Everything you logged' : 'Your biggest single spends') + '</h3>' + list.map(function (e, i) {
       var sub2 = [e.comment, day ? '' : p && e.date ? dayLabel(e.date, d.months.length > 12) : label(e.key)].filter(Boolean).join(' · ');
-      return '<div class="ins-row"><span class="ins-rank num">' + (i + 1) + '</span><div class="txt"><div class="body-l">' + esc(e.category) + '</div>' + (sub2 ? '<div class="body-m muted">' + esc(sub2) + '</div>' : '') + '</div><span class="title-m num">' + money(e.amount) + '</span></div>'; }).join('') + '</section>';
+      return '<div class="ins-row"><span class="ins-rank num">' + (i + 1) + '</span><div class="txt"><div class="body-l" translate="no">' + esc(e.category) + '</div>' + (sub2 ? '<div class="body-m muted">' + esc(sub2) + '</div>' : '') + '</div><span class="title-m num">' + money(e.amount) + '</span></div>'; }).join('') + '</section>';
     if (d.often && (!p || d.often.count > 2)) h += '<section class="ins-often rv"><div class="ins-big num">' + d.often.count + '×</div><div class="body-l">That’s how often you logged <b>' + esc(d.often.name) + '</b>, your most frequent expense. About ' + money(d.often.total / d.often.count) + ' each time.</div></section>';
 
     var notes = ['Worked out on your phone from your own sheet. Nothing is sent anywhere else.'];
@@ -317,7 +317,7 @@ function open(H) {
     nodes.forEach(function (n) { io.observe(n); });
   }
   function champ(title, c, cls, p) {
-    return '<div class="ins-champ ' + cls + '"><div class="label-l">' + title + '</div><div class="ins-cic">' + H.cic(H.catIcon(c.name)) + '</div><div class="title-m">' + esc(c.name) + '</div><div class="title-l num">' + money(c.total) + '</div><div class="body-s">' + c.count + ' entr' + (c.count === 1 ? 'y' : 'ies') + (p && c.nMonths === 1 ? '' : ' in ' + c.nMonths + ' month' + (c.nMonths === 1 ? '' : 's')) + '</div></div>';
+    return '<div class="ins-champ ' + cls + '"><div class="label-l">' + title + '</div><div class="ins-cic">' + H.cic(H.catIcon(c.name)) + '</div><div class="title-m" translate="no">' + esc(c.name) + '</div><div class="title-l num">' + money(c.total) + '</div><div class="body-s">' + c.count + ' entr' + (c.count === 1 ? 'y' : 'ies') + (p && c.nMonths === 1 ? '' : ' in ' + c.nMonths + ' month' + (c.nMonths === 1 ? '' : 's')) + '</div></div>';
   }
   function bars(rows) {
     var max = Math.max.apply(null, rows.map(function (r) { return r.value; }));
@@ -356,7 +356,7 @@ function open(H) {
     var sec = box.querySelector('[data-race]'), host = sec.querySelector('[data-rows]'), when = sec.querySelector('[data-when]'), all = sec.querySelector('[data-all]'), ROW = 52, shown = Math.min(8, d.cats.length), run = 0, mine = visit, lastStep = steps.length - 1;
     if (daily) d.cats.forEach(function (c) { c.steps = {}; }); // spending per day instead of per month
     if (daily) d.entries.forEach(function (e) { var c = d.cats.filter(function (x) { return x.name === e.category; })[0]; if (c) c.steps[e.date] = (c.steps[e.date] || 0) + e.amount; });
-    host.innerHTML = d.cats.map(function (c) { return '<div class="ins-r"><div class="avatar">' + H.cic(H.catIcon(c.name)) + '</div><div class="ins-rt"><div class="ins-rn"><span class="body-m">' + esc(c.name) + '</span><span class="title-s num"></span></div><div class="ins-track"><i></i></div></div></div>'; }).join('');
+    host.innerHTML = d.cats.map(function (c) { return '<div class="ins-r"><div class="avatar">' + H.cic(H.catIcon(c.name)) + '</div><div class="ins-rt"><div class="ins-rn"><span class="body-m" translate="no">' + esc(c.name) + '</span><span class="title-s num"></span></div><div class="ins-track"><i></i></div></div></div>'; }).join('');
     var rows = d.cats.map(function (c, i) { var n = host.children[i]; return { c: c, el: n, bar: n.querySelector('i'), val: n.querySelector('.num'), sum: 0 }; });
     function size() { host.style.height = shown * ROW + 'px'; }
     function draw(upto) {

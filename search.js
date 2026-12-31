@@ -4,7 +4,7 @@
 var MON = ['january', 'february', 'march', 'april', 'may', 'june', 'july', 'august', 'september', 'october', 'november', 'december'], STEP = 50;
 /** list: entries with category, comment, amount and tab. Every word must match. Amounts equal to a typed number win over amounts that only start with it. */
 function find(list, text, cur) {
-  var words = String(text).toLowerCase().replace(/[٠-٩]/g, function (c) { return c.charCodeAt(0) - 1632; }).replace(/[۰-۹]/g, function (c) { return c.charCodeAt(0) - 1776; })
+  var words = window.HisaabLang.months(String(text)).toLowerCase().replace(/[٠-٩]/g, function (c) { return c.charCodeAt(0) - 1632; }).replace(/[۰-۹]/g, function (c) { return c.charCodeAt(0) - 1776; })
     .replace(/(\d)[,٬](?=\d)/g, '$1').trim().split(/\s+/).filter(Boolean);
   var sym = String(cur.sym).toLowerCase(), code = String(cur.code || '').toLowerCase();
   words = words.map(function (w) { return w.indexOf(sym) === 0 && /^\.?\d/.test(w.slice(sym.length)) ? w.slice(sym.length).replace(/^\./, '') : w; });

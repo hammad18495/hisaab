@@ -38,7 +38,7 @@ var BOX = 'hisaab-remind', NOTE = '/hisaab-remind-note', TAG = 'hisaab-remind';
 function reg() { return 'serviceWorker' in navigator ? navigator.serviceWorker.getRegistration().catch(function () { return null; }) : Promise.resolve(null); }
 function remindReady() { return reg().then(function (r) { return !!(r && r.periodicSync && window.Notification && window.caches); }); }
 function allowed() { return !!window.Notification && Notification.permission === 'granted'; }
-function writeNote(rec) { if (!window.caches) return Promise.resolve(); return caches.open(BOX).then(function (c) { return c.put(NOTE, new Response(JSON.stringify(rec))); }).catch(function () {}); }
+function writeNote(rec) { rec = Object.assign({}, rec, { lang: window.HisaabLang.ur ? 'ur' : 'en' }); if (!window.caches) return Promise.resolve(); return caches.open(BOX).then(function (c) { return c.put(NOTE, new Response(JSON.stringify(rec))); }).catch(function () {}); }
 /** Call from a tap. Resolves true, or with the reason it can't work: 'blocked' or 'install'. */
 function remindOn(last) {
   return Promise.resolve(Notification.requestPermission()).then(function (p) {

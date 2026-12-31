@@ -1,7 +1,7 @@
 /* Hisaab service worker: app shell offline, never caches Google API calls */
-var CACHE = 'hisaab-202612301815';
-var SHELL = ['./', 'index.html', 'app.css?v=202612301815', 'icons.js?v=202612301815', 'countries.js?v=202612301815', 'db.js?v=202612301815', 'insights.js?v=202612301815', 'ask.js?v=202612301815', 'contact.js?v=202612301815', 'phone.js?v=202612301815', 'search.js?v=202612301815', 'app.js?v=202612301815', 'manifest.webmanifest',
-  'icons/icon-192.png', 'icons/icon-512.png', 'img/welcome-home.jpg', 'img/welcome-add.jpg', 'img/welcome-month.jpg', 'img/welcome-share.jpg'];
+var CACHE = 'hisaab-202612311054';
+var SHELL = ['./', 'index.html', 'lang.js?v=202612311054', 'lang-ur.js?v=202612311054', 'fonts/urdu.woff2', 'app.css?v=202612311054', 'icons.js?v=202612311054', 'countries.js?v=202612311054', 'db.js?v=202612311054', 'insights.js?v=202612311054', 'ask.js?v=202612311054', 'contact.js?v=202612311054', 'phone.js?v=202612311054', 'search.js?v=202612311054', 'app.js?v=202612311054', 'manifest.webmanifest',
+  'icons/icon-192.png', 'icons/icon-512.png', 'img/welcome-home.jpg', 'img/welcome-add.jpg', 'img/welcome-month.jpg', 'img/welcome-share.jpg'].concat(['home', 'add', 'month', 'share'].map(function (n) { return 'img/welcome-' + n + '-ur.jpg'; }));
 /* ---- the reminder: the page leaves a note of the last entry it saw; nothing here reads the sheet or goes online ---- */
 var BOX = 'hisaab-remind', NOTE = '/hisaab-remind-note', SHOWN = '/hisaab-remind-shown', QUIET = 5 * 864e5;
 var LINES = [
@@ -10,16 +10,22 @@ var LINES = [
   ['It’s quiet in here', 'No entries lately. Got a minute to add what you spent?'],
   ['Did you spend something?', 'Your sheet hasn’t heard from you in a while. Tap to catch up.']
 ];
+var LINES_UR = [
+  ['خرچ نہیں ہوا، یا بتایا نہیں؟', 'کچھ دنوں سے کوئی خرچ درج نہیں ہوا۔ بس یاد دلا رہے ہیں۔'],
+  ['آپ کا بٹوا چھٹی پر ہے؟', 'اگر کوئی خرچ رہ گیا ہے تو ابھی درج کر لیں۔'],
+  ['یہاں بڑی خاموشی ہے', 'کافی دنوں سے کچھ درج نہیں ہوا۔ ایک منٹ نکال کر خرچ لکھ لیں؟'],
+  ['کچھ خرچ کیا؟', 'آپ کی شیٹ کو کافی دن سے کچھ نہیں ملا۔ کھولنے کے لیے دبائیں۔']
+];
 function readNote(c, k) { return c.match(k).then(function (r) { return r ? r.json() : null; }); }
 function remind() {
   return caches.has(BOX).then(function (has) { return has ? caches.open(BOX) : null; }).then(function (c) {
     if (!c) return;
     return Promise.all([readNote(c, NOTE), readNote(c, SHOWN), self.clients.matchAll({ type: 'window' })]).then(function (x) {
-      var note = x[0], was = x[1] || { at: 0, i: -1 }, now = Date.now(), hr = new Date().getHours();
+      var note = x[0], was = x[1] || { at: 0, i: -1 }, now = Date.now(), hr = new Date().getHours(), ur = note && note.lang === 'ur';
       if (!note || !note.on || !note.last || now - Math.max(note.last, was.at) < QUIET) return;
       if (x[2].some(function (w) { return w.visibilityState === 'visible'; })) return;
       var i = Math.floor(Math.random() * (LINES.length - (was.i >= 0 ? 1 : 0))); if (was.i >= 0 && i >= was.i) i++; // never the same line twice in a row
-      return self.registration.showNotification(LINES[i][0], { body: LINES[i][1], tag: 'hisaab-remind', icon: 'icons/icon-192.png', badge: 'icons/badge-96.png', silent: hr < 8 || hr >= 22 })
+      return self.registration.showNotification((ur ? LINES_UR : LINES)[i][0], { body: (ur ? LINES_UR : LINES)[i][1], lang: ur ? 'ur' : 'en', dir: ur ? 'rtl' : 'ltr', tag: 'hisaab-remind', icon: 'icons/icon-192.png', badge: 'icons/badge-96.png', silent: hr < 8 || hr >= 22 })
         .then(function () { return c.put(SHOWN, new Response(JSON.stringify({ at: now, i: i }))); });
     });
   });

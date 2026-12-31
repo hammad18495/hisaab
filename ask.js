@@ -180,6 +180,7 @@ function filter(D, f, skipTime) {
 /* ---------- answering: returns { html, list, bars, note, oos } ---------- */
 var OOS = 'That’s out of my scope. I can only answer questions about the expenses in your Hisaab sheets, like “How much did I spend on petrol this year?”';
 function answer(q, D, H, ctx) {
+  q = window.HisaabLang.question(q, function (w) { return D.entries.some(function (e) { return e.hay.indexOf(w) >= 0; }); });
   var esc = H.esc, money = function (n) { return '<b>' + H.money(n).replace(' ', '\u00a0') + '</b>'; }, B = function (x) { return '<b>' + esc(x) + '</b>'; };
   var t = q.trim().toLowerCase().replace(/[!.?]+$/, '');
   if (/^(hi+|hey+|hello|salam|aoa|assalam.*|good (morning|evening|afternoon))( hisaab| there)?$/.test(t)) return { html: 'Hello! Ask me anything about your expenses.', chips: true };
@@ -365,7 +366,7 @@ function open(H) {
     Array.prototype.forEach.call(c.children, function (b) { b.onclick = function () { send(b.textContent); }; }); log.appendChild(c);
   }
   function rowsHtml(list, from, ranked) {
-    return list.slice(from, from + 25).map(function (e, i) { return '<div class="ask-e"><div class="txt"><div class="body-m">' + (ranked ? from + i + 1 + '. ' : '') + esc(e.comment || e.category) + '</div><div class="body-s muted">' + esc((e.comment ? e.category + ' · ' : '') + (e.date ? nice(e.date) : kname(e.key))) + '</div></div><div class="title-s num">' + H.money(e.amount) + '</div></div>'; }).join('');
+    return list.slice(from, from + 25).map(function (e, i) { return '<div class="ask-e"><div class="txt"><div class="body-m" translate="no">' + (ranked ? from + i + 1 + '. ' : '') + esc(e.comment || e.category) + '</div><div class="body-s muted">' + esc((e.comment ? e.category + ' · ' : '') + (e.date ? nice(e.date) : kname(e.key))) + '</div></div><div class="title-s num">' + H.money(e.amount) + '</div></div>'; }).join('');
   }
   function render(a) {
     var h = '<p>' + a.html + '</p>';

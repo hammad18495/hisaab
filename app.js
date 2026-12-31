@@ -3,7 +3,7 @@
 'use strict';
 var DB = window.HisaabDB;
 var ICONS = window.HISAAB_ICONS.ui, CAT_ICONS = window.HISAAB_ICONS.cats;
-var APP_VERSION = '2.7.1';
+var APP_VERSION = '2.8';
 var CO = window.HisaabCountries;
 var MONTHS = DB.MONTHS;
 var PH = window.HisaabPhone;
@@ -18,6 +18,7 @@ function store(k, v) {
 }
 function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
 /* ---- currency: follows the country saved in the open sheet, so everyone sharing it sees the same ---- */
+var LANG = window.HisaabLang;
 var CUR = { code: 'PKR', name: 'Pakistani Rupee', sym: 'Rs', dec: 0 };
 function numText(n) { var p = Math.abs(n).toFixed(CUR.dec).split('.'); return p[0].replace(/\B(?=(\d{3})+(?!\d))/g, ',') + (p[1] ? '.' + p[1] : ''); }
 function money(n) { n = Number(n) || 0; var t = numText(n); return (n < 0 && /[1-9]/.test(t) ? '−' : '') + CUR.sym + (/[A-Za-zčł]$/.test(CUR.sym) ? ' ' : '') + t; }
@@ -66,16 +67,18 @@ function sum(arr) { return arr.reduce(function (a, q) { return a + Number(q.amou
 function initials(n) { return String(n || '?').trim().split(/\s+/).slice(0, 2).map(function (w) { return w.charAt(0).toUpperCase(); }).join('') || '?'; }
 function firstName(n) { return String(n || '').trim().split(/\s+/)[0] || n; }
 function wait(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
-function ic(name, cls) { return '<svg class="i' + (cls ? ' ' + cls : '') + '" viewBox="0 0 24 24"><path d="' + (ICONS[name] || CAT_ICONS[name] || CAT_ICONS.tag) + '"/></svg>'; }
+var FLIP = LANG.ur ? { back: 1, chevron: 1, arrowR: 1, send: 1, logout: 1 } : {}; // these point the other way from right to left
+function ic(name, cls) { return '<svg class="i' + (FLIP[name] ? ' fl' : '') + (cls ? ' ' + cls : '') + '" viewBox="0 0 24 24"><path d="' + (ICONS[name] || CAT_ICONS[name] || CAT_ICONS.tag) + '"/></svg>'; }
 function cic(name, cls) { return '<svg class="i' + (cls ? ' ' + cls : '') + '" viewBox="0 0 24 24"><path d="' + (CAT_ICONS[name] || CAT_ICONS.tag) + '"/></svg>'; }
 function hydrateIcons(root) {
   Array.prototype.forEach.call((root || document).querySelectorAll('svg[data-i]'), function (s) {
-    var k = s.getAttribute('data-i'); s.setAttribute('viewBox', '0 0 24 24'); s.innerHTML = '<path d="' + (ICONS[k] || CAT_ICONS[k] || '') + '"/>'; s.removeAttribute('data-i');
+    var k = s.getAttribute('data-i'); s.setAttribute('viewBox', '0 0 24 24'); if (FLIP[k]) s.classList.add('fl'); s.innerHTML = '<path d="' + (ICONS[k] || CAT_ICONS[k] || '') + '"/>'; s.removeAttribute('data-i');
   });
 }
 var LOGO = $('logoTpl').innerHTML;
 hydrateIcons();
 var GOOGLE_G = '<svg viewBox="0 0 48 48"><path fill="#FFC107" d="M43.6 20.5H42V20H24v8h11.3C33.7 32.7 29.2 36 24 36c-6.6 0-12-5.4-12-12s5.4-12 12-12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34.1 6.1 29.3 4 24 4 12.9 4 4 12.9 4 24s8.9 20 20 20 20-8.9 20-20c0-1.3-.1-2.4-.4-3.5z"/><path fill="#FF3D00" d="M6.3 14.7l6.6 4.8C14.7 15.1 19 12 24 12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34.1 6.1 29.3 4 24 4 16.3 4 9.7 8.3 6.3 14.7z"/><path fill="#4CAF50" d="M24 44c5.2 0 9.9-2 13.4-5.2l-6.2-5.2C29.2 35.1 26.7 36 24 36c-5.2 0-9.6-3.3-11.3-7.9l-6.5 5C9.5 39.6 16.2 44 24 44z"/><path fill="#1976D2" d="M43.6 20.5H42V20H24v8h11.3c-.8 2.2-2.2 4.2-4.1 5.6l6.2 5.2C37 39.2 44 34 44 24c0-1.3-.1-2.4-.4-3.5z"/></svg>';
+ICONS.language = 'M12.87 15.07l-2.54-2.51.03-.03A17.52 17.52 0 0 0 14.07 6H17V4h-7V2H8v2H1v2h11.17C11.5 7.92 10.44 9.75 9 11.35 8.07 10.32 7.3 9.19 6.69 8h-2c.73 1.63 1.73 3.17 2.98 4.56l-5.09 5.02L4 19l5-5 3.11 3.11.76-2.04zM18.5 10h-2L12 22h2l1.12-3h4.75L21 22h2l-4.5-12zm-2.62 7l1.62-4.33L19.12 17h-3.24z';
 ICONS.bell = 'M12 22c1.1 0 2-.9 2-2h-4c0 1.1.89 2 2 2zm6-6v-5c0-3.07-1.64-5.64-4.5-6.32V4c0-.83-.67-1.5-1.5-1.5s-1.5.67-1.5 1.5v.68C7.63 5.36 6 7.92 6 11v5l-2 2v1h16v-1l-2-2z';
 var native = window.AndroidBridge || null;
 function haptic() { try { if (native && native.haptic) native.haptic(); else if (navigator.vibrate) navigator.vibrate(8); } catch (e) {} }
@@ -132,7 +135,7 @@ var askedCountry = false;
 function askCountry() { if (askedCountry || pageStack.length || $('overlay').children.length || !navigator.onLine) return; askedCountry = true; openCountry(true); }
 function openCountry(firstTime) {
   var now = S.activeId && !S.country && !store('country') ? null : CUR.rec, sug = CO.guess(), pick = firstTime ? sug : now && CO.find(now.country, now.currency), has = !!(S.t && S.t.months.length);
-  var el = pushPage('<header class="appbar"><button class="iconbtn rp on-surface" data-back aria-label="Close"><svg class="i" data-i="close"></svg></button><div class="title title-l" style="padding-left:4px">' + (firstTime ? 'Choose your country' : 'Country and currency') + '</div></header>' +
+  var el = pushPage('<header class="appbar"><button class="iconbtn rp on-surface" data-back aria-label="Close"><svg class="i" data-i="close"></svg></button><div class="title title-l" style="padding-inline-start:4px">' + (firstTime ? 'Choose your country' : 'Country and currency') + '</div></header>' +
     '<div class="body-m muted" style="padding:0 20px 4px">' + (firstTime ? 'Hisaab will show your amounts in your country’s currency.' : 'Everyone who shares your sheet sees this currency.') + '</div>' +
     '<div class="searchinline" style="margin:8px 16px 12px">' + ic('search') + '<input type="search" id="ctyQ" placeholder="Search country or currency" autocomplete="off" autocapitalize="words" aria-label="Search country or currency"><button class="iconbtn rp hidden" id="ctyClr" aria-label="Clear" style="width:40px;height:40px">' + ic('close') + '</button></div>' +
     '<div class="scroller"><div id="ctyRows" role="radiogroup" aria-label="Country"></div></div><div class="page-foot"><div class="body-m muted" id="ctyNote" aria-live="polite"></div><button class="btn filled block rp" id="ctyGo"></button></div>', { up: true, name: 'country' });
@@ -405,23 +408,23 @@ function showIntro() {
     { img: 'img/welcome-share.jpg', title: 'Share with family', text: 'Give your partner or a relative view or edit access. You both see the same expenses on your own phones.' }
   ];
   var el = document.createElement('section'); el.className = 'flow'; el.id = 'intro';
-  el.innerHTML = '<div class="intro-top"><button class="textbtn rp label-l" id="introSkip">Skip intro</button></div>' +
+  el.innerHTML = '<div class="intro-top"><button class="langlink" id="introLang" translate="no" lang="' + (LANG.ur ? 'en' : 'ur') + '">' + (LANG.ur ? 'English' : 'اردو') + '</button><button class="textbtn rp label-l" id="introSkip">Skip intro</button></div>' +
     '<div class="slides" id="slides">' + slides.map(function (s) {
-      return '<div class="slide"><div class="shot">' + (s.img ? '<img src="' + s.img + '" alt="">' : '<div class="logo">' + LOGO + '</div>') + '</div><h2>' + esc(s.title) + '</h2><p>' + esc(s.text) + '</p></div>';
+      return '<div class="slide"><div class="shot">' + (s.img ? '<img src="' + (LANG.ur ? s.img.replace('.jpg', '-ur.jpg') : s.img) + '" alt="">' : '<div class="logo">' + LOGO + '</div>') + '</div><h2>' + esc(s.title) + '</h2><p>' + esc(s.text) + '</p></div>';
     }).join('') + '</div>' +
     '<div class="intro-foot"><div class="pager" id="pager">' + slides.map(function (s, i) { return '<i' + (i ? '' : ' class="on"') + '></i>'; }).join('') + '</div>' +
     '<button class="btn filled rp" id="introNext">Next ' + ic('arrowR') + '</button></div>';
   document.body.appendChild(el);
   var sl = $('slides'), idx = 0;
   function sync() {
-    idx = Math.round(sl.scrollLeft / sl.clientWidth);
+    idx = Math.round(Math.abs(sl.scrollLeft) / sl.clientWidth);
     Array.prototype.forEach.call($('pager').children, function (d, i) { d.classList.toggle('on', i === idx); });
     $('introNext').innerHTML = idx === slides.length - 1 ? 'Get started' : 'Next ' + ic('arrowR');
   }
   sl.addEventListener('scroll', function () { clearTimeout(sl._t); sl._t = setTimeout(sync, 60); }, { passive: true });
   function done() { store('introDone', true); el.remove(); showLogin(); }
-  $('introSkip').onclick = done;
-  $('introNext').onclick = function () { if (idx >= slides.length - 1) return done(); sl.scrollTo({ left: (idx + 1) * sl.clientWidth, behavior: 'smooth' }); };
+  $('introSkip').onclick = done; $('introLang').onclick = switchLanguage;
+  $('introNext').onclick = function () { if (idx >= slides.length - 1) return done(); sl.scrollTo({ left: (LANG.ur ? -1 : 1) * (idx + 1) * sl.clientWidth, behavior: 'smooth' }); };
 }
 
 function showLogin(msg, consent) {
@@ -431,15 +434,16 @@ function showLogin(msg, consent) {
     '<p>Sign in with Google. Hisaab keeps your expenses in a Google Sheet in <b>your own</b> Google Drive — only you and the people you share with can see it.</p>' +
     '<button class="gbtn rp" id="gSignIn">' + GOOGLE_G + 'Continue with Google</button><button class="textbtn rp label-l" id="whyBtn" style="margin-top:8px">Why is sign-in required?</button>' +
     (msg ? '<div class="err"' + (/asks Google for less/.test(msg) ? ' style="color:inherit"' : '') + '>' + esc(msg) + '</div>' : '') +
-    '<div class="fine"><a href="about.html" style="color:inherit">About Hisaab</a> &nbsp;·&nbsp; <a href="privacy.html" style="color:inherit">Privacy</a></div></div>';
+    '<div class="fine"><a href="about.html" style="color:inherit">About Hisaab</a> &nbsp;·&nbsp; <a href="privacy.html" style="color:inherit">Privacy</a> &nbsp;·&nbsp; <button class="langlink" id="loginLang" translate="no" lang="' + (LANG.ur ? 'en' : 'ur') + '">' + (LANG.ur ? 'English' : 'اردو') + '</button></div></div>';
   document.body.appendChild(el);
   $('gSignIn').onclick = function () { haptic(); DB.login({ consent: !!consent }); };
+  $('loginLang').onclick = switchLanguage;
   $('whyBtn').onclick = function () { haptic(); showWhy(consent); };
 }
 function showWhy(consent) {
   var el = document.createElement('section'); el.className = 'flow'; el.id = 'whyFlow';
   var li = function (icon, t, x) { return '<div class="why-li"><div class="avatar">' + ic(icon) + '</div><div><div class="title-m">' + t + '</div><div class="body-m muted">' + x + '</div></div></div>'; };
-  el.innerHTML = '<header class="appbar"><button class="iconbtn rp on-surface" id="whyX" aria-label="Back">' + ic('back') + '</button><div class="title title-l" style="padding-left:4px">Why sign in?</div></header>' +
+  el.innerHTML = '<header class="appbar"><button class="iconbtn rp on-surface" id="whyX" aria-label="Back">' + ic('back') + '</button><div class="title title-l" style="padding-inline-start:4px">Why sign in?</div></header>' +
     '<div class="scroller"><div class="why"><p class="body-l">Hisaab has no server or database of its own, so your entries need somewhere to live. That place is a Google Sheet in <b>your own Google account</b>. Signing in lets Hisaab save them there.</p>' +
     li('sheet', 'Saved in your Google Sheet', 'Every entry goes straight from your phone to your own Google account.') +
     li('lock', 'Your data stays with you', 'Only you and the people you share your sheet with can see it.') +
@@ -771,7 +775,7 @@ function ownerLine() {
   var mine = a.role === 'owner';
   var role = mine ? '<span class="rolechip">' + ic('account') + 'Owner</span>' : a.role === 'edit' ? '<span class="rolechip">' + ic('edit') + 'Can edit</span>' : '<span class="rolechip view">' + ic('eye') + 'View only</span>';
   var pic = a.ownerPhoto ? '<img src="' + esc(a.ownerPhoto) + '" alt="" referrerpolicy="no-referrer">' : esc(initials(a.ownerName));
-  return '<button class="ownerline rp" id="ownerLine" style="width:calc(100% - 32px);text-align:left"><div class="pic">' + pic + '</div><div class="txt"><div class="title-s">' + esc(firstName(a.ownerName)) + '’s expenses</div>' +
+  return '<button class="ownerline rp" id="ownerLine" style="width:calc(100% - 32px);text-align:start"><div class="pic">' + pic + '</div><div class="txt"><div class="title-s">' + esc(firstName(a.ownerName)) + '’s expenses</div>' +
     (mine ? '' : '<div class="body-s muted">Owner: ' + esc(a.ownerName) + '</div>') + '</div>' + role + '</button>';
 }
 
@@ -892,8 +896,8 @@ function whoLabel(ab) {
 }
 function entryRow(e, id) {
   var who = whoLabel(e.addedBy);
-  return '<button class="li rp" style="width:100%;text-align:left" data-e="' + id + '"><div class="avatar">' + cic(catIcon(e.category)) + '</div>' +
-    '<div class="txt"><div class="body-l">' + esc(e.category) + '</div><div class="body-m muted">' + (e.comment ? esc(e.comment) : '<span style="font-style:italic">No comment</span>') + (id.charAt(0) === 'r' ? ' · ' + esc(niceDate(e.date)) : '') + '</div>' +
+  return '<button class="li rp" style="width:100%;text-align:start" data-e="' + id + '"><div class="avatar">' + cic(catIcon(e.category)) + '</div>' +
+    '<div class="txt"><div class="body-l" translate="no">' + esc(e.category) + '</div><div class="body-m muted">' + (e.comment ? '<span translate="no">' + esc(e.comment) + '</span>' : '<span style="font-style:italic">No comment</span>') + (id.charAt(0) === 'r' ? ' · ' + esc(niceDate(e.date)) : '') + '</div>' +
     (who ? '<div class="byline">' + ic('account') + 'by ' + esc(who) + '</div>' : '') + '</div>' +
     '<div class="trail title-m num">' + money(e.amount) + (e.pending ? '<span class="pendingdot">' + ic('sync') + '</span>' : '') + '</div></button>';
 }
@@ -920,6 +924,8 @@ function toggleRemind() {
 }
 
 /* ================= DRAWER ================= */
+/** Each phone has its own language, so two people can share a sheet and read it differently. */
+function switchLanguage() { haptic(); LANG.set(LANG.ur ? 'en' : 'ur'); }
 function openDrawer() {
   var u = S.user || {}, a = active(), n = newRequestCount(), remOn = !!((store('remind') || {}).on && PH.allowed());
   var pic = u.picture ? '<img src="' + esc(u.picture) + '" alt="" referrerpolicy="no-referrer">' : esc(initials(u.name));
@@ -936,6 +942,7 @@ function openDrawer() {
     '<button class="ditem rp" id="dRequests">' + ic('inbox') + '<span class="lbl">Shared with me</span>' + (n ? '<span class="count">' + n + '</span>' : '') + '</button>' +
     (a ? '<button class="ditem rp" id="dTrash">' + ic('del') + '<span class="lbl">Trash<span class="sub">Deleted entries from the last 30 days</span></span></button>' : '') +
     '<div class="sect title-s">Settings</div>' +
+    '<button class="ditem rp" id="dLang" aria-label="' + (LANG.ur ? 'Language: Urdu. Switch to English' : 'Language: English. Switch to Urdu') + '">' + ic('language') + '<span class="lbl">Language</span><span class="langsw" translate="no" aria-hidden="true"><span lang="en"' + (LANG.ur ? '' : ' class="on"') + '>English</span><span lang="ur"' + (LANG.ur ? ' class="on"' : '') + '>اردو</span></span></button>' +
     '<button class="ditem rp" id="dTheme">' + ic(isDark() ? 'moon' : 'sun') + '<span class="lbl">Dark theme</span><span class="switch' + (isDark() ? ' on' : '') + '"></span></button>' +
     '<button class="ditem rp" id="dColor">' + ic('palette') + '<span class="lbl">App color<span class="sub">' + esc(colorName()) + '</span></span><span class="swatch" style="background:var(--primary)"></span></button>' +
     '<button class="ditem rp" id="dLock" role="switch" aria-checked="' + !!store('lock') + '">' + ic('lock') + '<span class="lbl">App lock<span class="sub">Fingerprint or face to open</span></span><span class="switch' + (store('lock') ? ' on' : '') + '"></span></button>' +
@@ -951,6 +958,7 @@ function openDrawer() {
   Array.prototype.forEach.call($('overlay').querySelectorAll('[data-sheet]'), function (b) {
     b.onclick = function () { switchSheet(b.getAttribute('data-sheet')); closeOverlay(); };
   });
+  $('dLang').onclick = switchLanguage;
   $('dTheme').onclick = function () { store('theme', isDark() ? 'light' : 'dark'); applyTheme(); haptic(); openDrawer(); };
   $('dColor').onclick = function () { closeOverlay(); openTheme(); };
   $('dLock').onclick = function () { closeOverlay(); toggleLock(); };
@@ -1023,7 +1031,7 @@ function sharedDialog(id, email, role) {
 
 /* ================= SHARING REQUESTS ================= */
 function openRequests() {
-  var el = pushPage('<header class="appbar"><button class="iconbtn rp on-surface" data-back aria-label="Back"><svg class="i" data-i="back"></svg></button><div class="title title-l" style="padding-left:4px">Shared with me</div>' +
+  var el = pushPage('<header class="appbar"><button class="iconbtn rp on-surface" data-back aria-label="Back"><svg class="i" data-i="back"></svg></button><div class="title title-l" style="padding-inline-start:4px">Shared with me</div>' +
     '<button class="iconbtn rp" data-act="refresh" aria-label="Refresh"><svg class="i" data-i="refresh"></svg></button></header><div class="linear" data-loading></div><div class="scroller"><div data-body style="padding-top:8px"></div></div>', { name: 'requests' });
   el.querySelector('[data-act=refresh]').onclick = function () { el.querySelector('[data-loading]').classList.remove('hidden'); checkRequests().then(function () { el.querySelector('[data-loading]').classList.add('hidden'); }); };
   renderRequests(el);
@@ -1035,7 +1043,7 @@ function renderRequests(el) {
   var findBtn = '<div style="padding:8px 16px 24px;text-align:center"><button class="btn tonal rp" data-find>' + ic('search') + 'Find a shared sheet</button><div class="body-s muted" style="margin-top:10px">Look under <b>Shared with me</b> in Google’s list.</div></div>';
   var bindFind = function () { body.querySelector('[data-find]').onclick = function () { choose('shared'); }; };
   if (S.reqError && !S.requests.length) { body.innerHTML = '<div class="empty">' + ic('cloudOff') + '<div class="title-m" style="color:var(--on-surface)">Couldn’t check shared sheets</div><div class="body-m" style="margin-top:6px">' + esc(S.reqError) + '</div></div>'; return; }
-  if (!S.requests.length) { body.innerHTML = '<div class="empty">' + ic('inbox') + '<div class="title-m" style="color:var(--on-surface)">Open a sheet someone shared</div><div class="body-m" style="margin-top:6px">Google only lets Hisaab open sheets you select, so a new share needs this once. After that it stays in Hisaab.</div><div class="body-m" style="margin-top:14px;text-align:left"><b>1.</b> Tap <b>Find a shared sheet</b> (or open the Hisaab link they sent you).<br><b>2.</b> In Google’s list, open <b>Shared with me</b>.<br><b>3.</b> Select the sheet. It’s usually called “Hisaab – their name expenses”.</div></div>' + findBtn; bindFind(); return; }
+  if (!S.requests.length) { body.innerHTML = '<div class="empty">' + ic('inbox') + '<div class="title-m" style="color:var(--on-surface)">Open a sheet someone shared</div><div class="body-m" style="margin-top:6px">Google only lets Hisaab open sheets you select, so a new share needs this once. After that it stays in Hisaab.</div><div class="body-m" style="margin-top:14px;text-align:start"><b>1.</b> Tap <b>Find a shared sheet</b> (or open the Hisaab link they sent you).<br><b>2.</b> In Google’s list, open <b>Shared with me</b>.<br><b>3.</b> Select the sheet. It’s usually called “Hisaab – their name expenses”.</div></div>' + findBtn; bindFind(); return; }
   body.innerHTML = S.requests.map(function (f, i) {
     var o = (f.owners || [])[0] || {}, by = f.sharingUser || o;
     var opened = S.sheets.some(function (s) { return s.id === f.id; }), isActive = f.id === S.activeId;
@@ -1076,7 +1084,7 @@ function connectSheet(id) {
 
 /* ================= MONTH PICKER ================= */
 function openPicker() {
-  var el = pushPage('<header class="appbar"><button class="iconbtn rp on-surface" data-back aria-label="Back"><svg class="i" data-i="back"></svg></button><div class="title title-l" style="padding-left:4px">Choose a month</div>' +
+  var el = pushPage('<header class="appbar"><button class="iconbtn rp on-surface" data-back aria-label="Back"><svg class="i" data-i="back"></svg></button><div class="title title-l" style="padding-inline-start:4px">Choose a month</div>' +
     '<button class="iconbtn rp" data-act="refresh" aria-label="Refresh"><svg class="i" data-i="refresh"></svg></button></header>' +
     '<div class="linear hidden" data-loading></div><div class="scroller"><div data-body></div></div>', { name: 'picker' });
   el.querySelector('[data-act=refresh]').onclick = function () { el.querySelector('[data-loading]').classList.remove('hidden'); loadActive().then(function () { el.querySelector('[data-loading]').classList.add('hidden'); renderPicker(el); }); };
@@ -1124,7 +1132,7 @@ function openMonth(name, view) {
   var isSummary = S.t && S.t.summaries.some(function (s) { return s.name === name; });
   var el = pushPage(
     '<header class="appbar"><button class="iconbtn rp on-surface" data-back aria-label="Back"><svg class="i" data-i="back"></svg></button>' +
-    '<div class="title title-l" style="padding-left:4px">' + esc(name) + '</div><button class="iconbtn rp" data-act="refresh" aria-label="Refresh"><svg class="i" data-i="refresh"></svg></button></header>' +
+    '<div class="title title-l" style="padding-inline-start:4px">' + esc(name) + '</div><button class="iconbtn rp" data-act="refresh" aria-label="Refresh"><svg class="i" data-i="refresh"></svg></button></header>' +
     '<div class="linear hidden" data-loading></div>' +
     (isSummary ? '' : '<div class="tabs"><button class="rp title-s" data-view="overview">Overview</button><button class="rp title-s" data-view="daily">Daily expenses</button></div>') +
     '<div class="ptr" style="top:' + (isSummary ? 64 : 112) + 'px"><div class="spinner"></div></div><div class="scroller" data-scroll><div data-body></div></div>' +
@@ -1172,7 +1180,7 @@ function renderMonth(el) {
     html += '<div class="section-h"><div class="title-s">Category expenses review</div><div class="seg"><button class="rp label-l' + (S.sort === 'sheet' ? ' on' : '') + '" data-sort="sheet">' + (S.sort === 'sheet' ? ic('check') : '') + 'Sheet</button><button class="rp label-l' + (S.sort === 'amount' ? ' on' : '') + '" data-sort="amount">' + (S.sort === 'amount' ? ic('check') : '') + 'Top</button></div></div>';
     html += '<div class="card" style="margin:0 16px">' + cats.map(function (c, i) {
       var pct = total ? Math.round(c.value / total * 100) : 0;
-      return (i ? '<div class="divider"></div>' : '') + '<button class="li rp" style="width:100%;text-align:left" data-cat="' + esc(c.label) + '"><div class="avatar">' + cic(catIcon(c.label)) + '</div>' +
+      return (i ? '<div class="divider"></div>' : '') + '<button class="li rp" style="width:100%;text-align:start" data-cat="' + esc(c.label) + '"><div class="avatar">' + cic(catIcon(c.label)) + '</div>' +
         '<div class="txt"><div class="body-l">' + esc(c.label) + '</div><div class="progress"><i style="width:' + (c.value / max * 100).toFixed(1) + '%"></i></div></div>' +
         '<div class="trail"><div class="title-s num"' + (c.value ? '' : ' style="color:var(--on-surface-variant);font-weight:400"') + '>' + money(c.value) + '</div><div class="body-s muted num">' + (c.value ? pct + '%' : '—') + '</div></div></button>';
     }).join('') + '</div>';
@@ -1183,7 +1191,7 @@ function renderMonth(el) {
     html += '<div class="section-h"><div class="title-s">Other income</div><div class="title-s num">' + (f.other ? money(f.other) : '') + '</div></div>' +
       '<div class="card" style="margin:0 16px">' + (others.length ? others.map(function (it, i) {
         var tag = incOk ? 'button' : 'div';
-        return (i ? '<div class="divider"></div>' : '') + '<' + tag + ' class="li two' + (incOk ? ' rp' : '') + '" data-oi="' + i + '" style="width:100%;text-align:left"><div class="avatar" style="background:var(--tertiary-container);color:var(--on-tertiary-container)">' + cic('cash') + '</div><div class="txt"><div class="body-l" style="text-transform:capitalize">' + esc(it.label) + '</div></div><div class="trail title-s num">' + money(it.value) + '</div>' + (incOk ? ic('del') : '') + '</' + tag + '>';
+        return (i ? '<div class="divider"></div>' : '') + '<' + tag + ' class="li two' + (incOk ? ' rp' : '') + '" data-oi="' + i + '" style="width:100%;text-align:start"><div class="avatar" style="background:var(--tertiary-container);color:var(--on-tertiary-container)">' + cic('cash') + '</div><div class="txt"><div class="body-l" style="text-transform:capitalize">' + esc(it.label) + '</div></div><div class="trail title-s num">' + money(it.value) + '</div>' + (incOk ? ic('del') : '') + '</' + tag + '>';
       }).join('') : '<div class="li two muted body-m">None added this month</div>') + '</div>' +
       (incOk ? '<div class="actions-row" style="padding-top:12px"><button class="btn tonal rp" data-act="other">' + ic('plus') + 'Add other income</button></div>' : '');
   }
@@ -1224,7 +1232,7 @@ function renderDaily(el, d) {
   input.oninput = function () { st.q = input.value; var pos = input.selectionStart; renderMonth(el); var ni = el.querySelector('[data-search]'); ni.focus(); try { ni.setSelectionRange(pos, pos); } catch (e) {} };
   var clr = body.querySelector('[data-clear]'); if (clr) clr.onclick = function () { st.q = ''; renderMonth(el); };
   Array.prototype.forEach.call(body.querySelectorAll('[data-f]'), function (b) { b.onclick = function () { st.filter = b.getAttribute('data-f'); renderMonth(el); }; });
-  var on = body.querySelector('[data-chips] .on'); if (on) body.querySelector('[data-chips]').scrollLeft = on.offsetLeft - 16;
+  var on = body.querySelector('[data-chips] .on'); if (on) { var cb = body.querySelector('[data-chips]'); cb.scrollLeft = LANG.ur ? on.offsetLeft + on.offsetWidth + 16 - cb.clientWidth : on.offsetLeft - 16; }
   Array.prototype.forEach.call(body.querySelectorAll('[data-e]'), function (b) { var e = rows[+b.getAttribute('data-e').slice(1)]; b.onclick = function () { openDetail(e); }; if (b.parentNode.classList.contains('swipe')) bindSwipe(b, e); });
 }
 function swipeRow(r) { return '<div class="swipe"><div class="sw-bg sw-edit">' + ic('edit') + '<span class="label-l">Edit</span></div><div class="sw-bg sw-del"><span class="label-l">Delete</span>' + ic('del') + '</div>' + r + '</div>'; }
@@ -1349,12 +1357,12 @@ function openAdd(opts) {
   if (chosen && cats.indexOf(chosen) < 0) cats = cats.concat([chosen]);
   var el = pushPage(
     '<header class="appbar"><button class="iconbtn rp on-surface" data-back aria-label="Close"><svg class="i" data-i="close"></svg></button>' +
-    '<div class="title title-l" style="padding-left:4px">' + (ed ? 'Edit entry' : 'Add entry') + '</div><button class="textbtn rp label-l" id="aSaveTop">Save</button></header>' +
+    '<div class="title title-l" style="padding-inline-start:4px">' + (ed ? 'Edit entry' : 'Add entry') + '</div><button class="textbtn rp label-l" id="aSaveTop">Save</button></header>' +
     '<div class="scroller">' +
       '<div class="field big prefix filled" id="fAmtWrap" style="margin-top:12px"><span class="pre">' + esc(CUR.sym) + '</span><input id="fAmt" class="num" autocomplete="off" enterkeyhint="next" placeholder="0"><label>Amount</label><div class="support" id="fAmtErr"></div></div>' +
       '<div class="section-h" style="padding-top:4px"><div class="title-s">Category</div><div class="body-s muted" id="fCatName">' + (chosen ? esc(chosen) : 'Pick one') + '</div></div>' +
       '<div class="catgrid' + (cats.length > 9 ? ' many' : '') + '" id="fCats">' + cats.map(function (c) {
-        return '<button class="cattile rp' + (c === chosen ? ' on' : '') + '" data-c="' + esc(c) + '"><div class="ic">' + cic(catIcon(c)) + '</div><div class="label-m">' + esc(c) + '</div></button>';
+        return '<button class="cattile rp' + (c === chosen ? ' on' : '') + '" data-c="' + esc(c) + '"><div class="ic">' + cic(catIcon(c)) + '</div><div class="label-m" translate="no">' + esc(c) + '</div></button>';
       }).join('') + '</div><div class="cat-err" id="fCatErr"></div>' +
       '<div class="field" id="fComWrap" style="margin-top:20px"><input id="fCom" autocomplete="off" enterkeyhint="done"><label>Comments (optional)</label><svg class="i trail-i" data-i="comment"></svg></div>' +
       '<div class="field filled"><input id="fDate" type="date" value="' + defaultDateFor(target) + '"><label>Date</label><svg class="i trail-i" data-i="calDay"></svg><div class="support" id="fDateTxt"></div></div>' +
@@ -1377,7 +1385,7 @@ function openAdd(opts) {
   syncDate(); date.onchange = syncDate;
   el.querySelector('#fTab').onclick = function () {
     var list = S.t.months.filter(function (m) { return m.key; }).slice(0, 12);
-    dialog('Add to which month?', list.map(function (m) { return '<button class="radio-li rp body-l' + (m.name === target ? ' on' : '') + '" data-m="' + esc(m.name) + '"><span class="radio"></span><span>' + esc(m.name) + '</span>' + (m.name === currentName() ? '<span class="label-m" style="margin-left:auto;color:var(--primary)">Current</span>' : '') + '</button>'; }).join(''), [{ label: 'Cancel' }], { list: true });
+    dialog('Add to which month?', list.map(function (m) { return '<button class="radio-li rp body-l' + (m.name === target ? ' on' : '') + '" data-m="' + esc(m.name) + '"><span class="radio"></span><span>' + esc(m.name) + '</span>' + (m.name === currentName() ? '<span class="label-m" style="margin-inline-start:auto;color:var(--primary)">Current</span>' : '') + '</button>'; }).join(''), [{ label: 'Cancel' }], { list: true });
     Array.prototype.forEach.call($('overlay').querySelectorAll('[data-m]'), function (b) {
       b.onclick = function () { closeOverlay(); target = b.getAttribute('data-m'); el.querySelector('#fTabName').textContent = target; date.value = defaultDateFor(target); syncDate(); };
     });
@@ -1452,7 +1460,7 @@ function openCreate() {
   var sug = suggestNewMonth().key, st = { year: Math.floor(sug / 100), month: sug % 100, hide: true };
   var tpl = currentName(), f = tpl ? figures(tpl) : { income: null, incomeLabel: 'Income' }, fresh = !tpl;
   var exists = function (y, m) { return S.t && S.t.months.some(function (t) { return t.key === y * 100 + m; }); };
-  var el = pushPage('<header class="appbar"><button class="iconbtn rp on-surface" data-back aria-label="Close"><svg class="i" data-i="close"></svg></button><div class="title title-l" style="padding-left:4px">New month sheet</div></header>' +
+  var el = pushPage('<header class="appbar"><button class="iconbtn rp on-surface" data-back aria-label="Close"><svg class="i" data-i="close"></svg></button><div class="title title-l" style="padding-inline-start:4px">New month sheet</div></header>' +
     '<div class="scroller"><div data-body></div></div><div class="page-foot"><button class="btn filled block rp" data-create></button></div>', { up: true, name: 'create' });
   var catsCount = S.cats.length || (S.months[tpl] && S.months[tpl].categories.length) || DB.DEFAULT_CATEGORIES.length;
   var incVal = f.income != null ? String(f.income) : '';
@@ -1493,7 +1501,7 @@ function openAddCategory(old, back) {
   if (!canEdit() || !S.activeId) return;
   var icons = Object.keys(CAT_ICONS), chosen = old ? catIcon(old) : 'tag', name = old || '';
   var hint = old ? 'The new name is used in every month, including old entries' : 'e.g. School fees, Internet, Charity', label = old ? ic('check') + 'Save changes' : ic('tagPlus') + 'Add category';
-  var el = pushPage('<header class="appbar"><button class="iconbtn rp on-surface" data-back aria-label="Close"><svg class="i" data-i="close"></svg></button><div class="title title-l" style="padding-left:4px">' + (old ? 'Edit category' : 'Add category') + '</div></header>' +
+  var el = pushPage('<header class="appbar"><button class="iconbtn rp on-surface" data-back aria-label="Close"><svg class="i" data-i="close"></svg></button><div class="title title-l" style="padding-inline-start:4px">' + (old ? 'Edit category' : 'Add category') + '</div></header>' +
     '<div class="scroller"><div class="field" id="cnWrap2" style="margin-top:16px"><input id="cName" autocomplete="off" maxlength="40"><label>Category name</label><div class="support" id="cnErr2">' + hint + '</div></div>' +
     '<div class="catpreview"><div class="avatar" id="cPrevIc">' + cic(chosen) + '</div><div class="body-l" id="cPrevName" style="color:var(--on-surface-variant)">Preview</div></div>' +
     '<div class="section-h"><div class="title-s">Choose an icon</div></div><div class="iconpick" id="iconPick">' +
@@ -1539,7 +1547,7 @@ function fillCatList() {
   $('catListTitle').textContent = cats.length + ' categor' + (cats.length === 1 ? 'y' : 'ies');
   box.innerHTML = cats.map(function (c, i) {
     var busy = S.catBusy === c.name, tag = edit && !busy ? 'button' : 'div';
-    var r = '<' + tag + ' class="li two' + (tag === 'button' ? ' rp' : '') + '" style="width:100%;text-align:left' + (busy ? ';opacity:.5' : '') + '" data-c="' + i + '"><div class="avatar">' + cic(c.icon) + '</div><div class="txt body-l">' + esc(c.name) + '</div>' + (busy ? '<span class="body-s muted">Deleting…</span>' : '') + '</' + tag + '>';
+    var r = '<' + tag + ' class="li two' + (tag === 'button' ? ' rp' : '') + '" style="width:100%;text-align:start' + (busy ? ';opacity:.5' : '') + '" data-c="' + i + '"><div class="avatar">' + cic(c.icon) + '</div><div class="txt body-l">' + esc(c.name) + '</div>' + (busy ? '<span class="body-s muted">Deleting…</span>' : '') + '</' + tag + '>';
     return (i ? '<div class="divider"></div>' : '') + (tag === 'button' ? swipeRow(r) : r);
   }).join('');
   Array.prototype.forEach.call(box.querySelectorAll('button[data-c]'), function (b) {
@@ -1554,7 +1562,7 @@ function fillCatList() {
 }
 function openEditCategories() {
   if (!canEdit() || !S.activeId) return;
-  var el = pushPage('<header class="appbar"><button class="iconbtn rp on-surface" data-back aria-label="Close"><svg class="i" data-i="close"></svg></button><div class="title title-l" style="padding-left:4px">Edit category</div></header>' +
+  var el = pushPage('<header class="appbar"><button class="iconbtn rp on-surface" data-back aria-label="Close"><svg class="i" data-i="close"></svg></button><div class="title title-l" style="padding-inline-start:4px">Edit category</div></header>' +
     '<div class="scroller"><div class="body-m muted" style="padding:8px 16px 12px">Select the category you want to rename or give a new icon.</div><div class="card" style="margin:0 16px">' +
     categoryNames(currentName()).map(function (n, i) { return (i ? '<div class="divider"></div>' : '') + '<button class="pickrow rp" data-n="' + esc(n) + '"><div class="avatar">' + cic(catIcon(n)) + '</div><div class="txt body-l">' + esc(n) + '</div>' + ic('edit') + '</button>'; }).join('') +
     '</div><div style="height:24px"></div></div>', { up: true, name: 'editcats' });
@@ -1577,7 +1585,7 @@ function doEditCategory(old, name, icon, onFail) {
 function openRemoveCategory() {
   if (!canEdit() || !S.activeId) return;
   var names = categoryNames(currentName());
-  var el = pushPage('<header class="appbar"><button class="iconbtn rp on-surface" data-back aria-label="Close"><svg class="i" data-i="close"></svg></button><div class="title title-l" style="padding-left:4px">Remove category</div></header>' +
+  var el = pushPage('<header class="appbar"><button class="iconbtn rp on-surface" data-back aria-label="Close"><svg class="i" data-i="close"></svg></button><div class="title title-l" style="padding-inline-start:4px">Remove category</div></header>' +
     '<div class="scroller"><div class="body-m muted" style="padding:8px 16px 12px">Select the category you want to remove.</div><div class="card" style="margin:0 16px">' +
     names.map(function (n, i) { return (i ? '<div class="divider"></div>' : '') + '<button class="pickrow rp" data-n="' + esc(n) + '"><div class="avatar">' + cic(catIcon(n)) + '</div><div class="txt body-l">' + esc(n) + '</div>' + ic('del') + '</button>'; }).join('') +
     '</div><div style="height:24px"></div></div>', { up: true, name: 'rmcat' });
@@ -1621,12 +1629,12 @@ function doRemove(name, mapTo, keepHistory) {
 function closeDetail() { var p = pageStack[pageStack.length - 1]; if (p && p.name === 'detail') popPage(); }
 function openDetail(e) {
   var edit = canEdit();
-  var el = pushPage('<header class="appbar"><button class="iconbtn rp on-surface" data-back aria-label="Back"><svg class="i" data-i="back"></svg></button><div class="title title-l" style="padding-left:4px">Entry</div>' +
+  var el = pushPage('<header class="appbar"><button class="iconbtn rp on-surface" data-back aria-label="Back"><svg class="i" data-i="back"></svg></button><div class="title title-l" style="padding-inline-start:4px">Entry</div>' +
     '</header>' +
-    '<div class="scroller"><div class="detail-head"><div class="avatar lg">' + cic(catIcon(e.category)) + '</div><div class="display-s num" style="margin-top:8px">' + bigMoney(e.amount) + '</div><div class="title-m muted">' + esc(e.category) + '</div></div>' +
+    '<div class="scroller"><div class="detail-head"><div class="avatar lg">' + cic(catIcon(e.category)) + '</div><div class="display-s num" style="margin-top:8px">' + bigMoney(e.amount) + '</div><div class="title-m muted" translate="no">' + esc(e.category) + '</div></div>' +
     '<div class="card" style="margin:0 16px">' +
       '<div class="set-li">' + ic('calDay') + '<div class="txt"><div class="label-m muted">Date</div><div class="body-l">' + esc(niceDate(e.date, true)) + '</div></div></div><div class="divider"></div>' +
-      '<div class="set-li">' + ic('comment') + '<div class="txt"><div class="label-m muted">Comments</div><div class="body-l" style="word-break:break-word">' + (e.comment ? esc(e.comment) : '<span class="muted">No comment</span>') + '</div></div></div><div class="divider"></div>' +
+      '<div class="set-li">' + ic('comment') + '<div class="txt"><div class="label-m muted">Comments</div><div class="body-l" style="word-break:break-word">' + (e.comment ? '<span translate="no">' + esc(e.comment) + '</span>' : '<span class="muted">No comment</span>') + '</div></div></div><div class="divider"></div>' +
       '<div class="set-li">' + ic('account') + '<div class="txt"><div class="label-m muted">Added by</div><div class="body-l">' + (e.addedBy
         ? esc(e.addedBy.name || e.addedBy.email) + (whoLabel(e.addedBy) === 'You' ? ' (you)' : '') + '</div><div class="body-s muted">' + esc(e.addedBy.email || '') + (e.addedBy.at ? ' · ' + esc(niceDate(e.addedBy.at.slice(0, 10))) + ' at ' + esc(e.addedBy.at.slice(11)) : '')
         : '<span class="muted">Not recorded</span></div><div class="body-s muted">Added before Hisaab tracked this, or typed directly in the sheet') + '</div></div></div><div class="divider"></div>' +
@@ -1661,7 +1669,7 @@ function restoreEntry(tid, category, month) {
 function openTrash() {
   if (!S.activeId) return;
   var id = S.activeId, edit = canEdit(), items = null, shared = S.sheets.some(function (s) { return s.id === id && s.role !== 'owner'; });
-  var el = pushPage('<header class="appbar"><button class="iconbtn rp on-surface" data-back aria-label="Back"><svg class="i" data-i="back"></svg></button><div class="title title-l" style="padding-left:4px">Trash</div>' +
+  var el = pushPage('<header class="appbar"><button class="iconbtn rp on-surface" data-back aria-label="Back"><svg class="i" data-i="back"></svg></button><div class="title title-l" style="padding-inline-start:4px">Trash</div>' +
     '<button class="textbtn rp label-l hidden" data-empty style="color:var(--error)">Empty trash</button></header><div class="linear" data-loading></div><div class="scroller"><div data-body></div></div>', { name: 'trash' });
   var body = el.querySelector('[data-body]'), emptyBtn = el.querySelector('[data-empty]');
   function busy(on) { el.querySelector('[data-loading]').classList.toggle('hidden', !on); }
@@ -1714,7 +1722,7 @@ function cleanTrash() {
 /* ================= APP COLOR ================= */
 function colorName() { var c = store('color') || ''; return (COLORS.filter(function (x) { return x[0] === c; })[0] || COLORS[0])[1]; }
 function openTheme() {
-  var el = pushPage('<header class="appbar"><button class="iconbtn rp on-surface" data-back aria-label="Back"><svg class="i" data-i="back"></svg></button><div class="title title-l" style="padding-left:4px">Theme</div></header><div class="scroller"><div data-body></div></div>', { name: 'theme' });
+  var el = pushPage('<header class="appbar"><button class="iconbtn rp on-surface" data-back aria-label="Back"><svg class="i" data-i="back"></svg></button><div class="title title-l" style="padding-inline-start:4px">Theme</div></header><div class="scroller"><div data-body></div></div>', { name: 'theme' });
   function draw() {
     var mode = store('theme') || '', col = store('color') || '';
     el.querySelector('[data-body]').innerHTML = '<div class="section-h"><div class="title-s">Brightness</div></div><div class="modes" role="radiogroup" aria-label="Brightness">' + [['', 'Same as phone', 'set'], ['light', 'Light', 'sun'], ['dark', 'Dark', 'moon']].map(function (m) {
