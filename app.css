@@ -735,3 +735,35 @@ html { touch-action: manipulation; }
 .langsw > span { padding: 0 10px; line-height: 30px; font-size: 13px; color: var(--on-surface-variant); } .langsw > .on { background: var(--primary); color: var(--on-primary); }
 .langsw [lang=ur] { font-family: "Hisaab Urdu", system-ui, sans-serif; font-weight: 600; }
 .langlink { color: inherit; font: inherit; text-decoration: underline; padding: 8px 4px; } .langlink[lang=ur] { font-family: "Hisaab Urdu", system-ui, sans-serif; } .intro-top .langlink { min-width: 48px; min-height: 48px; text-decoration: none; font-weight: 600; }
+
+/* ===== The screen shown while a new month is being made ===== */
+.cheer { position: absolute; inset: 0; z-index: 60; color: #fff; display: flex; flex-direction: column; overflow: hidden; animation: fade .3s; }
+.cheer.out { opacity: 0; transition: opacity .2s; pointer-events: none; }
+.ch-rain { position: absolute; inset: 0; pointer-events: none; }
+.ch-rain span { position: absolute; top: -40px; animation: chFall linear infinite; } .ch-rain i { display: block; animation: chSway ease-in-out infinite alternate; }
+@keyframes chFall { to { transform: translateY(calc(100vh + 80px)); } }
+@keyframes chSway { from { transform: translateX(-14px) rotate(-40deg); } to { transform: translateX(14px) rotate(60deg); } }
+.ch-in { flex: 1; min-height: 0; overflow: hidden auto; display: flex; flex-direction: column; align-items: center; padding: 24px; text-align: center; position: relative; }
+.ch-in > :first-child { margin-top: auto; } .ch-in > :last-child { margin-bottom: auto; }
+.ch-cal { position: relative; width: 176px; height: 176px; flex: none; perspective: 700px; animation: chPop .6s cubic-bezier(.3,1.6,.5,1) both; }
+@keyframes chPop { from { transform: scale(.4); opacity: 0; } }
+.ch-leaf { position: absolute; inset: 0; border-radius: 20px; background: #fff; color: #1b1c1a; display: flex; flex-direction: column; overflow: hidden; box-shadow: 0 10px 28px rgba(0,0,0,.3); }
+.ch-top { height: 48px; flex: none; display: grid; place-items: end center; padding-bottom: 6px; color: #fff; font-size: 16px; font-weight: 600; box-shadow: inset 0 0 0 100px rgba(255,255,255,.12); }
+.ch-mid { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; font-size: 25px; font-weight: 600; line-height: 1.3; }
+.ch-old { transform-origin: top; backface-visibility: hidden; animation: chFlip .8s .75s cubic-bezier(.5,0,.7,.4) both; }
+@keyframes chFlip { to { transform: rotateX(100deg); opacity: 0; } }
+.ch-rings { position: absolute; top: -9px; inset-inline: 40px; display: flex; justify-content: space-between; z-index: 2; } .ch-rings i { width: 9px; height: 26px; border-radius: 5px; background: #e4e6e2; box-shadow: 0 1px 3px rgba(0,0,0,.4); }
+.ch-burst { position: absolute; top: 50%; left: 50%; } .ch-burst b { position: absolute; width: 10px; height: 10px; border-radius: 3px; opacity: 0; }
+.ready .ch-burst b { animation: chBurst 1s cubic-bezier(.1,.7,.3,1); } .ready .ch-cal { animation: chJoy .6s ease; }
+@keyframes chBurst { from { transform: none; opacity: 1; } 70% { opacity: 1; } to { transform: translate(var(--x), var(--y)) rotate(300deg); opacity: 0; } }
+@keyframes chJoy { 35% { transform: translateY(-14px) rotate(-3deg); } 65% { transform: translateY(0) rotate(3deg); } }
+.ch-dots { display: flex; gap: 8px; margin: 24px 0 20px; flex: none; } .ch-dots i { width: 9px; height: 9px; border-radius: 50%; background: rgba(255,255,255,.3); animation: chPop .4s both; } .ch-dots .was { background: #fff; } .ch-dots .now { background: #ffd166; box-shadow: 0 0 0 4px rgba(255,209,102,.35); }
+.cheer h2 { font-size: 28px; line-height: 1.3; font-weight: 700; margin: 0; max-width: 420px; animation: chUp .5s .25s both; }
+.ch-wish { font-size: 17px; line-height: 1.55; margin: 10px 0 0; max-width: 400px; animation: chUp .5s .4s both; }
+.ch-tip { display: flex; gap: 12px; align-items: flex-start; text-align: start; margin-top: 24px; padding: 14px 16px; max-width: 400px; border-radius: 16px; background: rgba(0,0,0,.28); font-size: 15px; line-height: 1.5; animation: chUp .5s .6s both; } .ch-tip svg { flex: none; color: #ffd166; }
+@keyframes chUp { from { transform: translateY(18px); opacity: 0; } }
+.ch-foot { flex: none; min-height: 128px; padding: 8px 24px calc(24px + env(safe-area-inset-bottom)); display: flex; flex-direction: column; align-items: center; justify-content: flex-end; gap: 12px; position: relative; font-size: 15px; }
+.ch-wait { display: flex; align-items: center; gap: 12px; min-height: 48px; } .ch-wait .spinner { width: 20px; height: 20px; border-width: 2px; border-color: #fff; border-inline-end-color: transparent; }
+.ch-done { font-weight: 600; animation: chUp .3s both; } .ch-go { width: 100%; max-width: 400px; height: 52px; border-radius: 26px; background: #fff; color: #1b1c1a; font-size: 16px; font-weight: 600; position: relative; overflow: hidden; animation: chUp .35s both; }
+@media (max-height: 640px) { .ch-cal { width: 132px; height: 132px; } .ch-top { height: 36px; font-size: 14px; } .ch-mid { font-size: 20px; } .ch-mid svg { width: 28px; height: 28px; } .ch-dots { margin: 16px 0 12px; } .cheer h2 { font-size: 23px; } .ch-wish { font-size: 15px; } .ch-tip { margin-top: 14px; padding: 10px 14px; font-size: 14px; } .ch-foot { min-height: 104px; padding-bottom: calc(14px + env(safe-area-inset-bottom)); gap: 8px; } }
+@media (prefers-reduced-motion: reduce) { .cheer, .cheer *:not(.spinner) { animation: none !important; } .ch-old, .ch-rain { display: none; } }

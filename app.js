@@ -3,7 +3,7 @@
 'use strict';
 var DB = window.HisaabDB;
 var ICONS = window.HISAAB_ICONS.ui, CAT_ICONS = window.HISAAB_ICONS.cats;
-var APP_VERSION = '2.8.1';
+var APP_VERSION = '2.9';
 var CO = window.HisaabCountries;
 var MONTHS = DB.MONTHS;
 var PH = window.HisaabPhone;
@@ -271,6 +271,7 @@ function closeOverlay() {
 }
 window.__onBack = function () {
   if ($('lock')) return false;
+  if (window.HisaabCheer.now) { window.HisaabCheer.now.leave(); return true; }
   if ($('whyFlow')) { $('whyFlow').remove(); return true; }
   if (closeOverlay()) return true;
   if (pageStack.length) { leavePage(); return true; }
@@ -1482,14 +1483,20 @@ function openCreate() {
   }
   render();
   el.querySelector('[data-create]').onclick = function () {
+    var key = st.year * 100 + st.month, have = S.t ? S.t.months.map(function (m) { return m.key || 0; }) : [], before = st.month === 1 ? key - 89 : key - 1;
+    var cheer = window.HisaabCheer.open({ year: st.year, month: st.month, label: MONTHS[st.month - 1] + " '" + String(st.year).slice(-2), first: !have.length, follows: have.indexOf(before) >= 0 && Math.max.apply(null, have) < key });
     var name = MONTHS[st.month - 1] + " '" + String(st.year).slice(-2), btn = el.querySelector('[data-create]');
     btn.disabled = true; btn.innerHTML = '<span class="spinner spin" style="width:18px;height:18px;border-width:2px;border-color:var(--on-primary);border-right-color:transparent"></span> Creating ' + esc(name) + '…';
     var p = S.activeId ? Promise.resolve(S.activeId) : guard(DB.createSpreadsheet(S.user)).then(function (id) {
       return guard(DB.fileInfo(id)).then(function (fi) { addSheetFromFile(fi, 'owner'); S.activeId = id; saveSheets(); return id; });
     });
     p.then(function (id) { return guard(DB.createMonth(id, { year: st.year, month: st.month, income: incVal, hidePrevious: st.hide })); })
-      .then(function (r) { haptic(); popPage(); snack(r.created + ' is ready', 'Open', function () { openMonth(r.created); }); S.t = null; return loadActive().then(function () { offerStory(st.year * 100 + st.month); }); })
-      .catch(function (e) { btn.disabled = false; render(); if (!e.auth) snack('Couldn’t create: ' + e.message); });
+      .then(function (r) {
+        popPage(); S.t = null;
+        // home fills in behind the greeting, so it is ready when the person goes on
+        return Promise.race([loadActive().catch(function () {}), new Promise(function (ok) { setTimeout(ok, 8000); })]).then(function () { haptic(); cheer.ready(r.created, function () { offerStory(key); }); });
+      })
+      .catch(function (e) { cheer.close(); btn.disabled = false; render(); if (!e.auth) snack('Couldn’t create: ' + e.message); });
   };
 }
 

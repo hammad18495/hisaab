@@ -1,6 +1,6 @@
 /* Hisaab service worker: app shell offline, never caches Google API calls */
-var CACHE = 'hisaab-202612311153';
-var SHELL = ['./', 'index.html', 'lang.js?v=202612311153', 'lang-ur.js?v=202612311153', 'fonts/urdu.woff2', 'app.css?v=202612311153', 'icons.js?v=202612311153', 'countries.js?v=202612311153', 'db.js?v=202612311153', 'insights.js?v=202612311153', 'ask.js?v=202612311153', 'contact.js?v=202612311153', 'phone.js?v=202612311153', 'search.js?v=202612311153', 'app.js?v=202612311153', 'manifest.webmanifest',
+var CACHE = 'hisaab-202612311625';
+var SHELL = ['./', 'index.html', 'lang.js?v=202612311625', 'lang-ur.js?v=202612311625', 'fonts/urdu.woff2', 'app.css?v=202612311625', 'icons.js?v=202612311625', 'countries.js?v=202612311625', 'db.js?v=202612311625', 'insights.js?v=202612311625', 'cheer.js?v=202612311625', 'ask.js?v=202612311625', 'contact.js?v=202612311625', 'phone.js?v=202612311625', 'search.js?v=202612311625', 'app.js?v=202612311625', 'manifest.webmanifest',
   'icons/icon-192.png', 'icons/icon-512.png', 'img/welcome-home.jpg', 'img/welcome-add.jpg', 'img/welcome-month.jpg', 'img/welcome-share.jpg'].concat(['home', 'add', 'month', 'share'].map(function (n) { return 'img/welcome-' + n + '-ur.jpg'; }));
 /* ---- the reminder: the page leaves a note of the last entry it saw; nothing here reads the sheet or goes online ---- */
 var BOX = 'hisaab-remind', NOTE = '/hisaab-remind-note', SHOWN = '/hisaab-remind-shown', QUIET = 5 * 864e5;
