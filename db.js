@@ -96,7 +96,10 @@ function api(method, url, body, opts) {
       var data = null; try { data = t ? JSON.parse(t) : {}; } catch (e) { data = { raw: t }; }
       if (!r.ok) {
         var msg = (data && data.error && (data.error.message || data.error)) || ('HTTP ' + r.status);
-        var err = new Error(typeof msg === 'string' ? msg : JSON.stringify(msg)); err.status = r.status; throw err;
+        var err = new Error(typeof msg === 'string' ? msg : JSON.stringify(msg)); err.status = r.status; err.reason = String((((data && data.error && data.error.errors) || [])[0] || {}).reason || ''); 
+        // Google refuses to save to a full account with a bare "no permission": find out, and say it plainly
+        if (method === 'GET' || r.status !== 403 || opts.plain) throw err;
+        return (/storage/i.test(err.reason + err.message) ? Promise.resolve(true) : driveFull()).then(function (full) { if (full) { err.why = 'full'; err.message = FULL; } throw err; });
       }
       return data;
     });
@@ -680,14 +683,38 @@ function freshMonthRequests(sheetId, categories, income) {
   return { requests: reqs, data: data };
 }
 
+/** An empty file in the user's Drive. Google answers a full Drive with a bare "no permission", so a refusal is tried once more
+    through Drive itself, and then explained: e.why is 'full' (no storage left), 'scope' (Drive access not allowed) or 'refused'. */
+function createFile(title) {
+  return api('POST', SHEETS, { properties: { title: title }, sheets: [{ properties: { title: SETTINGS_TAB } }] }).then(function (s) { return s.spreadsheetId; }, function (e) {
+    if (e.status !== 403) throw e;
+    if (/insufficient.*scope/i.test(e.message)) { e.why = 'scope'; throw e; }
+    if (e.why === 'full') throw e;
+      return api('POST', DRIVE + '?' + qs({ fields: 'id' }), { name: title, mimeType: 'application/vnd.google-apps.spreadsheet' }).then(function (f) {
+        // Drive's own new file has one empty tab, which becomes the settings tab
+        return meta(f.id).then(function (m) { return api('POST', SHEETS + '/' + f.id + ':batchUpdate', { requests: [{ updateSheetProperties: { properties: { sheetId: m.sheets[0].properties.sheetId, title: SETTINGS_TAB }, fields: 'title' } }] }); }).then(function () { return f.id; });
+      }, function (e2) { if (e2.status === 403 && !e2.why) e2.why = 'refused'; throw e2; });
+  });
+}
+var FULL = 'Your Google storage is full. Free up some space, then try again.';
+function driveFull() {
+  return api('GET', 'https://www.googleapis.com/drive/v3/about?fields=storageQuota').then(function (a) {
+    var q = a.storageQuota || {}; return !!q.limit && Number(q.usage) >= Number(q.limit);
+  }).catch(function () { return false; });
+}
+/** The user's new sheet. One that was left half made by a lost connection is finished, not made again. */
+var NEW_KEY = 'hisaab.newsheet';
 function createSpreadsheet(user) {
-  return api('POST', SHEETS, { properties: { title: 'Hisaab – ' + (user.name || 'My') + ' expenses' }, sheets: [{ properties: { title: SETTINGS_TAB } }] })
-    .then(function (s) {
-      var id = s.spreadsheetId;
-      return markSheet(id).then(function () { return meta(id); }).then(function (m) {
-        return writeSettings(id, m, { owner_name: user.name, owner_email: user.email, categories: DEFAULT_CATEGORIES }).then(function () { return id; });
-      });
-    });
+  var half = null; try { half = JSON.parse(localStorage.getItem(NEW_KEY) || 'null'); } catch (e) {}
+  var keep = function (v) { try { if (v) localStorage.setItem(NEW_KEY, JSON.stringify(v)); else localStorage.removeItem(NEW_KEY); } catch (e) {} };
+  var finish = function (id) {
+    return markSheet(id).then(function () { return meta(id); }).then(function (m) {
+      return writeSettings(id, m, { owner_name: user.name, owner_email: user.email, categories: DEFAULT_CATEGORIES });
+    }).then(function () { keep(null); return id; });
+  };
+  var make = function () { return createFile('Hisaab – ' + (user.name || 'My') + ' expenses').then(function (id) { keep({ id: id, email: user.email }); return finish(id); }); };
+  if (!half || half.email !== user.email) return make();
+  return finish(half.id).catch(function (e) { if (e.status !== 404 && e.status !== 403) throw e; keep(null); return make(); });
 }
 
 /** Create a new month tab. tpl = current month tab info (or null for a brand-new sheet). */

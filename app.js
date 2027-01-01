@@ -3,7 +3,7 @@
 'use strict';
 var DB = window.HisaabDB;
 var ICONS = window.HISAAB_ICONS.ui, CAT_ICONS = window.HISAAB_ICONS.cats;
-var APP_VERSION = '2.9';
+var APP_VERSION = '2.9.1';
 var CO = window.HisaabCountries;
 var MONTHS = DB.MONTHS;
 var PH = window.HisaabPhone;
@@ -199,10 +199,13 @@ document.addEventListener('pointerdown', function (e) {
 var snackT;
 function snack(msg, action, onAction) {
   clearTimeout(snackT);
+  // wherever it comes from, a full storage is told the same way, with the place to fix it
+  var full = /Your Google storage is full\./.test(msg);
+  if (full) { msg = 'Your Google storage is full. Free up some space, then try again.'; action = 'Check storage'; onAction = function () { window.open('https://one.google.com/storage', '_blank', 'noopener'); }; }
   var host = $('snackHost');
   host.innerHTML = '<div class="snack page-level' + (pageStack.length ? '' : ' home') + '" role="status"><div class="body-m">' + esc(msg) + '</div>' + (action ? '<button id="snackAct">' + esc(action) + '</button>' : '') + '</div>';
   if (action) $('snackAct').onclick = function () { host.innerHTML = ''; if (onAction) onAction(); };
-  snackT = setTimeout(function () { host.innerHTML = ''; }, action ? 6000 : 3200);
+  snackT = setTimeout(function () { host.innerHTML = ''; }, full ? 12000 : action ? 6000 : 3200);
 }
 
 /* ================= auth-aware calls ================= */
@@ -395,7 +398,7 @@ function toggleLock() {
 }
 function signOut() {
   DB.logout();
-  ['sheets', 'active', 'queue', 'seenRequests', 'silentAt', 'country', 'invite', 'narrowing', 'lock', 'remind', 'remindAsked'].forEach(function (k) { store(k, null); });
+  ['sheets', 'active', 'queue', 'seenRequests', 'silentAt', 'country', 'invite', 'narrowing', 'lock', 'remind', 'remindAsked', 'ownLater'].forEach(function (k) { store(k, null); });
   S.sheets.forEach(function (s) { store('cache.' + s.id, null); });
   PH.forget(); PH.remindOff().then(function () { location.reload(); });
 }
@@ -539,6 +542,8 @@ function chooseCard(a) {
     '<button class="btn filled rp" id="invChoose">' + ic('sheet') + 'Open shared sheet</button><button class="textbtn rp label-l" id="invDrop">Not now</button>');
   if (!a && S.user && S.user.email) return card('sheet', 'Already have an expenses sheet?', 'If you’ve used Hisaab before or keep your expenses in Google Sheets, choose that sheet. Otherwise create your first month below.',
     '<button class="btn tonal rp" id="ownChoose">' + ic('link') + 'Choose from Google Drive</button>');
+  if (canStartOwn() && !store('ownLater')) return card('sheet', 'Want your own expenses too?', 'Start your own sheet, separate from ' + esc(firstName(a.ownerName)) + '’s. You can switch between them in the menu.',
+    '<button class="btn tonal rp" id="ownStart">' + ic('newMonth') + 'Start my own</button><button class="textbtn rp label-l" id="ownLater">Not now</button>');
   return '';
 }
 function dropLocked() {
@@ -813,9 +818,9 @@ function renderHome() {
   } else {
     html += '<div class="mcard"><div class="top"><span class="chipish label-l">' + ic('cal') + esc(keyName(nowKey())) + '</span></div>' +
       '<div class="title-m" style="margin-top:16px">No month sheet yet</div><div class="body-m" style="opacity:.85;margin-top:4px">' + (a && a.role !== 'owner' ? 'The owner hasn’t created a month yet.' : 'Create this month’s sheet to start recording expenses.') + '</div>' +
-      (!a || canEdit() ? '<button class="btn filled rp" id="cardCreate" style="margin-top:16px">' + ic('newMonth') + 'Create ' + esc(keyName(suggestNewMonth().key)) + '</button>' : '') + '</div>';
+      (!a || canEdit() ? '<button class="btn filled rp" id="cardCreate" style="margin-top:16px">' + ic('newMonth') + 'Create ' + esc(keyName(suggestNewMonth(S.t).key)) + '</button>' : '') + '</div>';
   }
-  var next = suggestNewMonth();
+  var next = suggestNewMonth(S.t);
   if (hasMonth && canEdit() && next.key > ((tabInfo(cur) || {}).key || 0) && next.key <= nowKey()) {
     html += '<div class="banner" style="margin-top:12px">' + ic('info') + '<div class="body-m">It’s ' + MONTHS[nowKey() % 100 - 1] + ' — entries still go to ' + esc(cur) + ' until you create ' + esc(keyName(next.key)) + '.</div><button class="textbtn rp" id="dueCreate" style="color:inherit">Create</button></div>';
   }
@@ -870,6 +875,8 @@ function bindHome() {
   if ((t = $('lockRemove'))) t.onclick = dropLocked;
   if ((t = $('invChoose'))) t.onclick = function () { choose('shared', S.invite); };
   if ((t = $('invDrop'))) t.onclick = function () { S.invite = null; store('invite', null); renderHome(); };
+  if ((t = $('ownStart'))) t.onclick = startOwn;
+  if ((t = $('ownLater'))) t.onclick = function () { store('ownLater', true); renderHome(); };
   if ((t = $('ownChoose'))) t.onclick = function () { choose('connect'); };
   if ((t = $('ownerLine'))) t.onclick = openDrawer;
   if ((t = $('remYes'))) t.onclick = toggleRemind;
@@ -937,6 +944,7 @@ function openDrawer() {
   $('overlay').innerHTML = '<div class="drawer-scrim" id="dScrimD"></div><nav class="drawer" role="dialog" aria-label="Menu">' +
     '<div class="who"><div class="pic">' + pic + '</div><div class="txt"><div class="title-m">' + esc(u.name || 'Signed in') + '</div><div class="body-s muted">' + esc(u.email || '') + '</div></div></div>' +
     (S.sheets.length ? '<div class="sect title-s">Expense sheets</div>' + sheetsHtml : '') +
+    (canStartOwn() ? '<button class="ditem rp" id="dOwn">' + ic('newMonth') + '<span class="lbl">Start my own expenses<span class="sub">A separate sheet, only for you</span></span></button>' : '') +
     (S.sheets.some(function (s) { return s.role === 'owner'; }) ? '' : '<button class="ditem rp" id="dConnect">' + ic('link') + '<span class="lbl">Connect an existing sheet</span></button>') +
     '<div class="sect title-s">Sharing and trash</div>' +
     '<button class="ditem rp" id="dShare"' + (a && isOwner() ? '' : ' disabled style="opacity:.45"') + '>' + ic('share') + '<span class="lbl">Share your expenses<span class="sub">' + (a && isOwner() ? 'With a friend or relative' : a ? 'Only the owner can share' : 'Create your first month first') + '</span></span></button>' +
@@ -966,6 +974,7 @@ function openDrawer() {
   if ($('dTrash')) $('dTrash').onclick = function () { closeOverlay(); openTrash(); };
   $('dShare').onclick = function () { if (!(a && isOwner())) return; closeOverlay(); openShare(); };
   $('dRequests').onclick = function () { closeOverlay(); openRequests(); };
+  if ($('dOwn')) $('dOwn').onclick = function () { closeOverlay(); startOwn(); };
   var c = $('dConnect'); if (c) c.onclick = function () { closeOverlay(); openConnect(); };
   $('dContact').onclick = function () { closeOverlay(); window.HisaabContact.open({ pushPage: pushPage, popPage: popPage, esc: esc, ic: ic, haptic: haptic, snack: snack, user: S.user || {}, version: APP_VERSION }); };
   $('dAbout').onclick = function () { closeOverlay(); dialog('Hisaab ' + APP_VERSION, 'Household expenses, kept simple.<br><br>Your data lives in a Google Sheet in your own Google Drive. Hisaab has no server and never stores your expenses anywhere else.', [{ label: 'OK' }]); };
@@ -1093,7 +1102,7 @@ function renderPicker(el) {
   var body = el.querySelector('[data-body]'); if (!body) return;
   if (!S.activeId || !S.t || !(S.t.months.length + S.t.summaries.length)) {
     body.innerHTML = '<div class="empty">' + ic('list') + '<div class="title-m" style="color:var(--on-surface)">No expenses found</div><div class="body-m" style="margin:6px 0 20px">Create a sheet for this month to start recording expenses.</div>' +
-      (canEdit() || !S.activeId ? '<button class="btn filled rp" data-act="create">' + ic('newMonth') + 'Create sheet for ' + esc(keyName(suggestNewMonth().key)) + '</button>' : '') + '</div>';
+      (canEdit() || !S.activeId ? '<button class="btn filled rp" data-act="create">' + ic('newMonth') + 'Create sheet for ' + esc(keyName(suggestNewMonth(S.t).key)) + '</button>' : '') + '</div>';
     var c = body.querySelector('[data-act=create]'); if (c) c.onclick = function () { popPage(); openCreate(); };
     return;
   }
@@ -1446,31 +1455,53 @@ function saveEdit(e, n) {
 }
 
 /* ================= CREATE MONTH ================= */
-function suggestNewMonth() {
-  var keys = (S.t ? S.t.months : []).map(function (m) { return m.key || 0; });
+function suggestNewMonth(t) {
+  var keys = (t ? t.months : []).map(function (m) { return m.key || 0; });
   var now = nowKey();
   if (keys.indexOf(now) < 0) return { key: now };
   var newest = Math.max.apply(null, keys.concat([now]));
   var y = Math.floor(newest / 100), m = newest % 100 + 1; if (m > 12) { m = 1; y++; }
   return { key: y * 100 + m };
 }
-function openCreate() {
-  if (S.activeId && !canEdit()) return;
-  var sug = suggestNewMonth().key, st = { year: Math.floor(sug / 100), month: sug % 100, hide: true };
-  var tpl = currentName(), f = tpl ? figures(tpl) : { income: null, incomeLabel: 'Income' }, fresh = !tpl;
-  var exists = function (y, m) { return S.t && S.t.months.some(function (t) { return t.key === y * 100 + m; }); };
+/** A person who is looking at someone else's sheet and has none of their own. */
+function canStartOwn() { return !!(S.activeId && !isOwner() && !S.sheets.some(function (s) { return s.role === 'owner'; })); }
+/** Their own sheet, next to the shared one. One they already made on another phone is opened instead. */
+function startOwn() {
+  if (!navigator.onLine) { snack('You’re offline. Try again when you’re connected.'); return; }
+  haptic(); snack('Checking…');
+  guard(DB.findOwnSheet()).then(function (f) {
+    $('snackHost').innerHTML = '';
+    if (!canStartOwn()) return;
+    if (f) { addSheetFromFile(f, 'owner'); switchSheet(f.id); } else openCreate(true);
+  }).catch(function (e) { if (!e.auth) snack('Couldn’t open it: ' + e.message); });
+}
+/** Why Google would not make the file, in words that help. */
+function createRefused(e) {
+  var who = esc((S.user && S.user.email) || 'this account');
+  if (e.why === 'full') return snack(e.message);
+  if (e.why === 'scope') return dialog('Hisaab needs your permission', 'Google didn’t give Hisaab permission to keep a sheet in your Drive. Sign in again and allow it when Google asks.', [{ label: 'Close' }, { label: 'Sign in again', run: function () { DB.login({ consent: true }); } }]);
+  dialog('Google didn’t allow a new sheet', 'Google refused to make a sheet for <b>' + who + '</b>. Check that you can make a new sheet in the Google Sheets app with this account. If you can, sign in to Hisaab again and retry.', [{ label: 'Close' }, { label: 'Sign in again', run: function () { DB.login({ consent: true }); } }]);
+}
+/** own: make the person's own first sheet while a shared one is on show. */
+function openCreate(own) {
+  own = own === true;
+  if (!own && S.activeId && !canEdit()) return;
+  var T = own ? null : S.t, target = own ? null : S.activeId;
+  var sug = suggestNewMonth(T).key, st = { year: Math.floor(sug / 100), month: sug % 100, hide: true };
+  var tpl = own ? null : currentName(), f = tpl ? figures(tpl) : { income: null, incomeLabel: 'Income' }, fresh = !tpl;
+  var exists = function (y, m) { return T && T.months.some(function (t) { return t.key === y * 100 + m; }); };
   var el = pushPage('<header class="appbar"><button class="iconbtn rp on-surface" data-back aria-label="Close"><svg class="i" data-i="close"></svg></button><div class="title title-l" style="padding-inline-start:4px">New month sheet</div></header>' +
     '<div class="scroller"><div data-body></div></div><div class="page-foot"><button class="btn filled block rp" data-create></button></div>', { up: true, name: 'create' });
-  var catsCount = S.cats.length || (S.months[tpl] && S.months[tpl].categories.length) || DB.DEFAULT_CATEGORIES.length;
+  var catsCount = (!own && S.cats.length) || (S.months[tpl] && S.months[tpl].categories.length) || DB.DEFAULT_CATEGORIES.length;
   var incVal = f.income != null ? String(f.income) : '';
   function render() {
     var name = MONTHS[st.month - 1] + " '" + String(st.year).slice(-2);
     var html = '<div class="yearsel"><button class="iconbtn rp on-surface" data-y="-1" aria-label="Previous year">' + ic('back') + '</button><div class="headline-s num">' + st.year + '</div><button class="iconbtn rp on-surface" data-y="1" aria-label="Next year" style="transform:scaleX(-1)">' + ic('back') + '</button></div>' +
       '<div class="mgrid">' + MONTHS.map(function (m, i) { var ex = exists(st.year, i + 1); return '<button class="mchip rp label-l' + (st.month === i + 1 && !ex ? ' on' : '') + '" data-mo="' + (i + 1) + '"' + (ex ? ' disabled' : '') + '>' + (ex ? ic('check') : '') + m.slice(0, 3) + '</button>'; }).join('') + '</div>' +
-      (S.t && S.t.months.length ? '<div class="body-s muted" style="padding:0 16px">Months with ✓ already have a sheet.</div>' : '') +
+      (T && T.months.length ? '<div class="body-s muted" style="padding:0 16px">Months with ✓ already have a sheet.</div>' : '') +
       '<div class="field prefix' + (incVal ? ' filled' : '') + '" style="margin-top:24px"><span class="pre">' + esc(CUR.sym) + '</span><input id="cInc" value="' + (incVal ? esc(amtText(incVal)) : '') + '"><label>' + esc(f.incomeLabel) + ' for ' + esc(name) + '</label><div class="support">' + (tpl ? 'Copied from ' + esc(tpl) + ' — change it if needed' : 'Optional — your monthly income or budget') + '</div></div>' +
       '<div class="preview">' + ic('info') + '<div class="body-m">' + (fresh
-        ? (S.activeId ? 'Adds a tab <b>' + esc(name) + '</b> to your sheet' : 'Creates your own Google Sheet “Hisaab – ' + esc((S.user && S.user.name) || 'My') + ' expenses” in your Drive with a tab <b>' + esc(name) + '</b>') + ' and ' + catsCount + ' starter categories. Only you can see it until you share it.'
+        ? (target ? 'Adds a tab <b>' + esc(name) + '</b> to your sheet' : 'Creates your own Google Sheet “Hisaab – ' + esc((S.user && S.user.name) || 'My') + ' expenses” in your Drive with a tab <b>' + esc(name) + '</b>') + ' and ' + catsCount + ' starter categories. Only you can see it until you share it.'
         : 'Creates a new tab <b>' + esc(name) + '</b> with the same ' + catsCount + ' categories and formulas as <b>' + esc(tpl) + '</b>. Daily expenses and other income start empty.') + '</div></div>' +
       (tpl ? '<button class="switchrow rp" data-hide><div class="txt"><div class="body-l">Hide ' + esc(tpl) + ' in the sheet</div><div class="body-m muted">It stays in the app under “View monthly expenses”</div></div><span class="switch' + (st.hide ? ' on' : '') + '"></span></button>' : '');
     el.querySelector('[data-body]').innerHTML = html; nameFields(el);
@@ -1483,12 +1514,12 @@ function openCreate() {
   }
   render();
   el.querySelector('[data-create]').onclick = function () {
-    var key = st.year * 100 + st.month, have = S.t ? S.t.months.map(function (m) { return m.key || 0; }) : [], before = st.month === 1 ? key - 89 : key - 1;
+    var key = st.year * 100 + st.month, have = T ? T.months.map(function (m) { return m.key || 0; }) : [], before = st.month === 1 ? key - 89 : key - 1;
     var cheer = window.HisaabCheer.open({ year: st.year, month: st.month, label: MONTHS[st.month - 1] + " '" + String(st.year).slice(-2), first: !have.length, follows: have.indexOf(before) >= 0 && Math.max.apply(null, have) < key });
     var name = MONTHS[st.month - 1] + " '" + String(st.year).slice(-2), btn = el.querySelector('[data-create]');
     btn.disabled = true; btn.innerHTML = '<span class="spinner spin" style="width:18px;height:18px;border-width:2px;border-color:var(--on-primary);border-right-color:transparent"></span> Creating ' + esc(name) + '…';
-    var p = S.activeId ? Promise.resolve(S.activeId) : guard(DB.createSpreadsheet(S.user)).then(function (id) {
-      return guard(DB.fileInfo(id)).then(function (fi) { addSheetFromFile(fi, 'owner'); S.activeId = id; saveSheets(); return id; });
+    var p = target ? Promise.resolve(target) : guard(DB.createSpreadsheet(S.user)).then(function (id) {
+      return guard(DB.fileInfo(id)).then(function (fi) { addSheetFromFile(fi, 'owner'); target = S.activeId = id; saveSheets(); loadCache(); renderHome(); return id; });
     });
     p.then(function (id) { return guard(DB.createMonth(id, { year: st.year, month: st.month, income: incVal, hidePrevious: st.hide })); })
       .then(function (r) {
@@ -1496,7 +1527,7 @@ function openCreate() {
         // home fills in behind the greeting, so it is ready when the person goes on
         return Promise.race([loadActive().catch(function () {}), new Promise(function (ok) { setTimeout(ok, 8000); })]).then(function () { haptic(); cheer.ready(r.created, function () { offerStory(key); }); });
       })
-      .catch(function (e) { cheer.close(); btn.disabled = false; render(); if (!e.auth) snack('Couldn’t create: ' + e.message); });
+      .catch(function (e) { cheer.close(); btn.disabled = false; render(); if (e.why) createRefused(e); else if (!e.auth) snack('Couldn’t create: ' + e.message); });
   };
 }
 
